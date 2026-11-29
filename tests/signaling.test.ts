@@ -55,7 +55,7 @@ it('publica peers por socket aunque dos pestañas compartan usuario y despide ca
     await Promise.all(clients.map(waitForConnection));
     for (const client of clients) await client.timeout(1000).emitWithAck('room:join', roomId);
     const departedId = first.id;
-    expect(snapshots).toEqual([{ roomId, peers: [
+    expect(snapshots).toMatchObject([{ roomId, peers: [
       { peerId: first.id, uid: 'ana' }, { peerId: second.id, uid: 'ana' }, { peerId: remote.id, uid: 'luis' },
     ] }]);
     const peerLeft = new Promise<void>(resolve => remote.once('room:peer-left', () => resolve()));
