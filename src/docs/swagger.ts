@@ -12,6 +12,7 @@ const ERROR_CODES = [
   'PROFILE_INCOMPLETE',
   'NOT_FOUND',
   'ROOM_NOT_FOUND',
+  'ROOM_FULL',
   'SERVICE_UNAVAILABLE',
   'INTERNAL',
 ];
@@ -42,7 +43,7 @@ export const swaggerSpec = {
   openapi: '3.0.3',
   info: {
     title: 'Salón de Estudio Colaborativo - Backend Realtime',
-    version: '1.1.0',
+    version: '1.2.0',
     description: `
 Servidor de **tiempo real** del MiniProyecto 2 (Node.js + TypeScript + Socket.IO): chat, presencia de sala y señalización WebRTC.
 
@@ -66,6 +67,12 @@ Sin token, o con un token inválido o vencido, la conexión se rechaza y el clie
 |---|---|---|---|
 | \`ping\` | cliente | — | \`{ ok: true, data: { serverTime, uid } }\` |
 | \`room:join\` (alias \`join-room\`) | cliente | \`roomId: string\` | \`{ ok: true, data: { roomId, joined } }\` o error de validación, sala inexistente o base de datos |
+| \`room:peers\`, \`room:peer-joined\`, \`room:peer-left\` | servidor | \`{ roomId, peers }\`, \`{ roomId, peer }\`, \`{ roomId, peerId }\` | — |
+| \`webrtc:config\` | cliente | \`{ roomId }\` | \`{ iceServers }\`, para miembros de sala |
+| \`webrtc:offer\`, \`webrtc:answer\` | ambos | \`{ roomId, to, description }\` → \`{ roomId, from, description }\` | \`{ delivered: true }\` o error |
+| \`webrtc:ice-candidate\` | ambos | \`{ roomId, to, candidate }\` → \`{ roomId, from, candidate }\` | \`{ delivered: true }\` o error |
+
+Las señales solo se enrutan entre peers de la misma sala autenticada. Capacidad: 6 conexiones; el siguiente ingreso devuelve \`ROOM_FULL\`.
 
 Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 

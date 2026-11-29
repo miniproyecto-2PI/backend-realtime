@@ -4,6 +4,24 @@
 |---|---|---|---|
 | 0.1 | 2026-11-11 | Sprint 1 | Handshake autenticado con Firebase, `ping`, `join-room`, `disconnect` |
 | 0.2 | 2026-11-25 | Sprint 3 | Ingreso, presencia por usuario, recuperación de la sala, edición, eliminación y chat persistido |
+| 0.3 | 2026-11-29 | Sprint 4 | Señalización WebRTC e ICE por conexión |
+
+### TS-03 · Señalización WebRTC
+
+La presencia sigue deduplicada por `uid`; para WebRTC, cada pestaña/dispositivo unido tiene un `peerId` efímero (su ID de Socket.IO). Al reconectar hay que descartar conexiones anteriores y usar el nuevo snapshot. El transporte multimedia no pasa por Socket.IO.
+
+| Evento | Canal | Datos |
+|---|---|---|
+| `room:peers` | Servidor → socket que ingresa | `{ roomId, peers: [{ peerId, uid }] }`, incluido el socket propio. |
+| `room:peer-joined` | Servidor → otros sockets | `{ roomId, peer: { peerId, uid } }` por cada conexión nueva. |
+| `room:peer-left` | Servidor → otros sockets | `{ roomId, peerId }` por cambio de sala o desconexión. Cerrar ese RTCPeerConnection. |
+| `webrtc:config` | Socket unido → servidor | `{ roomId }`; ack con `{ iceServers }`. Si hay TURN devuelve credenciales temporales, nunca el secreto. |
+| `webrtc:offer`, `webrtc:answer` | Socket unido → servidor → destinatario | Entrada `{ roomId, to, description: { type, sdp } }`; salida `{ roomId, from, description }`. |
+| `webrtc:ice-candidate` | Socket unido → servidor → destinatario | Entrada `{ roomId, to, candidate }`; salida `{ roomId, from, candidate }`. |
+
+`to` y `from` son IDs de peer, no UIDs. El servidor deriva `from` del socket autenticado y comprueba que ambos pertenezcan a la sala. El ack confirma el enrutamiento, no que el navegador remoto procesó el mensaje. Se devuelve `FORBIDDEN` si no se puede enrutar y `VALIDATION_ERROR` si el payload no cumple el contrato. Límite de malla: **6 conexiones activas** por sala (una pestaña ocupa un lugar); el ingreso adicional devuelve `ROOM_FULL`.
+
+`ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Para coturn, configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores. Las credenciales valen una hora; solicitar configuración nueva antes de crear conexiones o reiniciar ICE si ya vencieron. Sin TURN no se garantiza conectividad entre redes restrictivas.
 
 ### TS-09 · Contrato de presencia y reconexión
 
