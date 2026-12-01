@@ -6,6 +6,7 @@
 | 0.2 | 2026-11-25 | Sprint 3 | Ingreso, presencia por usuario, recuperación de la sala, edición, eliminación y chat persistido |
 | 0.3 | 2026-11-29 | Sprint 4 | Señalización WebRTC e ICE por conexión |
 | 0.4 | 2026-11-29 | Sprint 4 | Estado de medios en presencia (US-09) |
+| 0.5 | 2026-11-29 | Sprint 4 | Salida explícita de la sala (US-12) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -37,9 +38,10 @@ Desde US-09, cada participante de presencia incluye `media: { micEnabled, camera
 | Evento | Emisor | Destinatario | Datos y efecto |
 |---|---|---|---|
 | `room:join` (alias `join-room`) | Cliente | Servidor | ID o `{ roomId }`. Confirma el ingreso con ack después de validar la sala. |
+| `room:leave` | Cliente | Servidor | `{ roomId }`; ack opcional `{ roomId, left }`. Es idempotente; cancela un ingreso pendiente para ese ID sin desconectar el socket. |
 | `room:participants` | Servidor | Socket que ingresa o vuelve | `{ roomId, participants: [{ uid, name, avatar }] }`. Reemplaza la lista local. |
 | `room:user-joined` | Servidor | Otros sockets de la sala | `{ roomId, participant: { uid, name, avatar } }` al entrar la primera conexión del usuario. |
-| `room:user-left` | Servidor | Otros sockets de la sala | Mismo formato al salir la última conexión del usuario por desconexión o cambio de sala. |
+| `room:user-left` | Servidor | Otros sockets de la sala | Mismo formato al salir la última conexión del usuario por salida explícita, desconexión o cambio de sala. |
 | `room:updated` | Servidor | Sala | `{ roomId, name }`. Actualiza el nombre. |
 | `room:deleted` | Servidor | Sala o socket que intenta volver | `{ roomId }`. Mostrar aviso, descartar la sala activa y volver al dashboard. |
 | `room:error` | Servidor | Sala afectada o socket que intenta volver | `{ roomId, code }`. En caso de error al observar o recuperar la sala, permitir reintentar. |

@@ -79,6 +79,7 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
 
     // El observador comparte los cambios persistidos entre los participantes del canal.
     let attempt = 0;
+    let joiningRoom: string | undefined;
     function announceDeparture(channel: string) {
       socket.to(channel).emit('room:peer-left', { roomId: channel.slice(5), peerId: socket.id });
       const roomId = channel.slice(5);
@@ -94,6 +95,7 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       const callback = typeof ack === 'function' ? ack : undefined;
       const roomId = payload && typeof payload === 'object' && 'roomId' in payload ? payload.roomId : payload;
       const id = parseRoomId(roomId);
+      joiningRoom = id;
       if (!id) {
         callback?.(
           createSocketError('VALIDATION_ERROR', 'El identificador de sala es obligatorio.', {
@@ -174,6 +176,24 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     };
     socket.on('room:join', join);
     socket.on('join-room', join);
+    socket.on('room:leave', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
+      const reply = typeof ack === 'function' ? ack : undefined;
+      const roomId = parseRoomPayload(payload);
+      if (!roomId) return reply?.(createSocketError('VALIDATION_ERROR', 'ID de sala inválido.'));
+      if (joiningRoom === roomId) {
+        attempt += 1;
+        joiningRoom = undefined;
+      }
+      const channel = 'room:' + roomId;
+      const left = socket.rooms.has(channel);
+      if (left) {
+        announceDeparture(channel);
+        socket.leave(channel);
+        delete socket.data.participant;
+        delete socket.data.media;
+      }
+      reply?.(createSocketSuccess({ roomId, left }));
+    });
     socket.on('room:media-state', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
       const reply = typeof ack === 'function' ? ack : undefined;
       const roomId = parseRoomPayload(payload);
