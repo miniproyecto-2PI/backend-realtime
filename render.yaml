@@ -20,4 +20,10 @@ services:
       # JSON de la cuenta de servicio de Firebase (mismo proyecto que el Backend API).
       - key: FIREBASE_SERVICE_ACCOUNT_KEY
         sync: false
+      - key: ICE_STUN_URLS
+        sync: false
+      - key: ICE_TURN_URLS
+        sync: false
+      - key: ICE_TURN_SECRET
+        sync: false
 

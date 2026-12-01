@@ -4,6 +4,8 @@ import { parseChatInput, saveMessage } from '../services/chat.service';
 import { SocketData } from '../types/auth.types';
 import { WatchRoom, watchRoom } from '../services/room.watch';
 import { LookupEntry, lookupEntry, Participant } from '../services/room.entry';
+import { createIceConfig } from '../config/ice';
+import { parseRoomId, parseRoomPayload, parseSignal, signalEvents } from './signaling';
 
 // Catálogo de eventos: docs/EVENTOS_TIEMPO_REAL.md
 
@@ -33,6 +35,8 @@ export function createSocketSuccess<T>(data: T): SocketAckResponse<T> {
  */
 export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watchRoom, lookup: LookupEntry = lookupEntry, persist = saveMessage): void {
   ioInstance = io;
+  const iceConfig = createIceConfig(process.env);
+  const namespace = io.of('/');
 
   // Un observador por canal ocupado. Socket.IO elimina el canal al salir el último socket.
   const observers = new Map<string, () => void>();
@@ -68,6 +72,7 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     // El observador comparte los cambios persistidos entre los participantes del canal.
     let attempt = 0;
     function announceDeparture(channel: string) {
+      socket.to(channel).emit('room:peer-left', { roomId: channel.slice(5), peerId: socket.id });
       if (!participants(channel, socket.id).has(uid)) {
         socket.to(channel).emit('room:user-left', { roomId: channel.slice(5), participant: socket.data.participant });
       }
@@ -76,7 +81,8 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       const sequence = ++attempt;
       const callback = typeof ack === 'function' ? ack : undefined;
       const roomId = payload && typeof payload === 'object' && 'roomId' in payload ? payload.roomId : payload;
-      if (typeof roomId !== 'string' || !/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/.test(roomId.trim())) {
+      const id = parseRoomId(roomId);
+      if (!id) {
         callback?.(
           createSocketError('VALIDATION_ERROR', 'El identificador de sala es obligatorio.', {
             roomId: 'Escribe el ID de 8 caracteres de la sala.',
@@ -85,7 +91,6 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         return;
       }
 
-      const id = roomId.trim();
       const channel = 'room:' + id;
       let person: Participant | null;
       try {
@@ -104,6 +109,11 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       }
       if (!person) {
         callback?.(createSocketError('ROOM_NOT_FOUND', 'No encontramos una sala con ese ID. Revisa que esté bien escrito.'));
+        return;
+      }
+      const alreadyJoined = socket.rooms.has(channel);
+      if (!alreadyJoined && (namespace.adapter.rooms.get(channel)?.size ?? 0) >= 6) {
+        callback?.(createSocketError('ROOM_FULL', 'La sala alcanzó el máximo de 6 conexiones.'));
         return;
       }
       if (!observers.has(channel)) {
@@ -137,6 +147,12 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       const alreadyPresent = participants(channel).has(uid);
       socket.data.participant = person;
       socket.join(channel);
+      const peers = [...(namespace.adapter.rooms.get(channel) ?? [])].flatMap(peerId => {
+        const peer = namespace.sockets.get(peerId);
+        return peer ? [{ peerId, uid: (peer.data as SocketData).user.uid }] : [];
+      });
+      socket.emit('room:peers', { roomId: id, peers });
+      if (!alreadyJoined) socket.to(channel).emit('room:peer-joined', { roomId: id, peer: { peerId: socket.id, uid } });
       socket.emit('room:participants', { roomId: id, participants: [...participants(channel).values()] });
       if (!alreadyPresent) socket.to(channel).emit('room:user-joined', { roomId: id, participant: person });
       console.log(`[Socket.IO] uid=${uid} (${socket.id}) se unió a la sala: ${id}`);
@@ -144,6 +160,28 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     };
     socket.on('room:join', join);
     socket.on('join-room', join);
+    socket.on('webrtc:config', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
+      if (typeof ack !== 'function') return;
+      const roomId = parseRoomPayload(payload);
+      if (!roomId) return ack(createSocketError('VALIDATION_ERROR', 'ID de sala inválido.'));
+      if (!socket.rooms.has('room:' + roomId)) return ack(createSocketError('FORBIDDEN', 'Únete primero a la sala.'));
+      ack(createSocketSuccess(iceConfig(socket.id)));
+    });
+    for (const event of signalEvents) {
+      socket.on(event, (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
+        const reply = typeof ack === 'function' ? ack : undefined;
+        const signal = parseSignal(event, payload);
+        if (!signal) return reply?.(createSocketError('VALIDATION_ERROR', 'Señal WebRTC inválida.'));
+        const { roomId, to, payload: message } = signal;
+        const channel = 'room:' + roomId;
+        const target = namespace.sockets.get(to);
+        if (!socket.rooms.has(channel) || target === socket || !target?.rooms.has(channel)) {
+          return reply?.(createSocketError('FORBIDDEN', 'El destinatario no está disponible en esta sala.'));
+        }
+        target.emit(event, { roomId, from: socket.id, ...message });
+        reply?.(createSocketSuccess({ delivered: true }));
+      });
+    }
     const requestedRoom: unknown = socket.handshake.auth.roomId;
     if (requestedRoom !== undefined) {
       const roomId = typeof requestedRoom === 'string' ? requestedRoom.trim() : '';
