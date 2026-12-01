@@ -5,6 +5,7 @@
 | 0.1 | 2026-11-11 | Sprint 1 | Handshake autenticado con Firebase, `ping`, `join-room`, `disconnect` |
 | 0.2 | 2026-11-25 | Sprint 3 | Ingreso, presencia por usuario, recuperación de la sala, edición, eliminación y chat persistido |
 | 0.3 | 2026-11-29 | Sprint 4 | Señalización WebRTC e ICE por conexión |
+| 0.4 | 2026-11-29 | Sprint 4 | Estado de medios en presencia (US-09) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -24,6 +25,14 @@ La presencia sigue deduplicada por `uid`; para WebRTC, cada pestaña/dispositivo
 `ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Para coturn, configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores. Las credenciales valen una hora; solicitar configuración nueva antes de crear conexiones o reiniciar ICE si ya vencieron. Sin TURN no se garantiza conectividad entre redes restrictivas.
 
 ### TS-09 · Contrato de presencia y reconexión
+
+Desde US-09, cada participante de presencia incluye `media: { micEnabled, cameraEnabled, screenEnabled? }`. Los valores iniciales son apagados; el servidor reúne el estado activo de las pestañas del mismo UID, sin consultar Firestore al silenciar. El autor de chat no incluye estado de medios.
+
+| Evento | Canal | Datos |
+|---|---|---|
+| `room:media-state` | Socket unido → servidor | `{ roomId, media: { micEnabled, cameraEnabled, screenEnabled? } }`. Los valores deben ser booleanos. El servidor solo cambia el estado del emisor. |
+| `room:peer-media` | Servidor → sala | `{ roomId, peerId, media }`. El snapshot `room:peers` y las entradas de peers también incluyen `media`. |
+| `room:participant-updated` | Servidor → sala | `{ roomId, participant }`. Reemplaza el participante, sin anunciar una entrada o salida. |
 
 | Evento | Emisor | Destinatario | Datos y efecto |
 |---|---|---|---|
