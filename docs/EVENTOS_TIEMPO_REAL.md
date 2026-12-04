@@ -144,7 +144,7 @@ Pruebas: `tests/screen-share.test.ts` (inicio y fin para toda la sala, fin por e
 |---|---|---|
 | `webrtc:connection-state` | Cliente unido → servidor | `{ roomId, peerId, state, candidateType?, restarts? }`. `state`: `connecting`, `connected`, `disconnected`, `failed` o `closed` (el `connectionState` del `RTCPeerConnection`). `candidateType`: `host`, `srflx`, `prflx` o `relay` (el del par ICE elegido). `restarts`: reinicios ICE hechos, 0 a 100. Ack `{ ok: true, data: { logged } }`. |
 
-El servidor deja una línea en los logs de Render por cada reporte: `failed` como error, `disconnected` como advertencia y el resto como información. Por ejemplo: `[WebRTC] Conexión fallida: uid=… de=<peerId> para=<peerId> sala=8K4M9Q2T candidato=relay reinicios=1`. Solo acepta valores de listas cerradas (nada de texto libre) y como máximo 30 reportes por socket por minuto; los demás responden `logged: false`. También registra como advertencia las señales `webrtc:*` que no encuentran destinatario y, al arrancar, si hay TURN configurado.
+El servidor deja una línea en los logs de Render por cada reporte: `failed` como error, `disconnected` como advertencia y el resto como información. Por ejemplo: `[WebRTC] Conexión fallida: uid=… de=<peerId> para=<peerId> sala=8K4M9Q2T candidato=relay reinicios=1`. Solo acepta valores de listas cerradas (nada de texto libre) y como máximo 30 reportes por socket por minuto; los demás responden `logged: false`. Al arrancar también registra si hay TURN configurado (sin mostrar credenciales). Las señales que no encuentran destinatario no se registran: pasan normalmente cuando alguien sale durante la negociación.
 
 ```ts
 pc.onconnectionstatechange = () => {

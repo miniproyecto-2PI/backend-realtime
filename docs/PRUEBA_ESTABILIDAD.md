@@ -47,7 +47,7 @@ Participantes: 4 personas en **al menos 3 dispositivos distintos** (por ejemplo,
 | 8–9 | Alguien intenta presentar mientras otro presenta. | Aparece «… ya está presentando» y la sala no cambia. |
 | 9–10 | Quien presenta cierra la pestaña. | La presentación termina sola para los demás. |
 
-Durante la sesión, una persona deja abierto `https://<realtime>.onrender.com/health` y lo recarga: `activeSockets`, `activeRooms` y `presenting` deben cuadrar con lo que pasa en la sala. Al final, revisa los logs de Render del servicio realtime y busca líneas `[WebRTC] Conexión fallida` o `sin destinatario`. Si aparece alguna, abre un issue con la hora, la sala y los dispositivos.
+Durante la sesión, una persona deja abierto `https://<realtime>.onrender.com/health` y lo recarga: `activeSockets`, `activeRooms` y `presenting` deben cuadrar con lo que pasa en la sala. Al final, revisa los logs de Render del servicio realtime y busca líneas `[WebRTC] Conexión fallida` o `Conexión interrumpida`. Si aparece alguna, abre un issue con la hora, la sala y los dispositivos.
 
 Graba la pantalla de una de las personas con el reloj visible. Nombre sugerido: `S5_BE_sesion-4-personas-10min.mp4`.
 

@@ -272,8 +272,6 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         const channel = 'room:' + roomId;
         const target = namespace.sockets.get(to);
         if (!socket.rooms.has(channel) || target === socket || !target?.rooms.has(channel)) {
-          // TS-10: suele indicar que el par salió durante la negociación.
-          console.warn(`[WebRTC] ${event} sin destinatario: uid=${uid} de=${socket.id} para=${to} sala=${roomId}`);
           return reply?.(createSocketError('FORBIDDEN', 'El destinatario no está disponible en esta sala.'));
         }
         target.emit(event, { roomId, from: socket.id, ...message });
