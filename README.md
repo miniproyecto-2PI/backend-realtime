@@ -60,6 +60,8 @@ socket.on('connect_error', (err) => console.log(err.data?.code, err.data?.messag
 backend-realtime/
 ├── .github/workflows/ci.yml       # Lint, tipos, build, pruebas y docker build en cada PR
 ├── docs/EVENTOS_TIEMPO_REAL.md    # Catálogo de eventos (fuente única)
+├── docs/PRUEBA_ESTABILIDAD.md     # TS-10: protocolo de 4 personas / 10 min y npm run soak
+├── scripts/                       # seed:verify (TS-08) y soak (TS-10)
 ├── Dockerfile · render.yaml
 ├── eslint.config.mjs · vitest.config.ts · tsconfig.test.json
 ├── tests/                         # Vitest + socket.io-client + Supertest (sin Firebase)
@@ -170,3 +172,7 @@ Las pruebas no usan Firebase: inyectan un verificador de tokens en memoria ([tes
 Con Auth y Firestore Emulator iniciados y `npm run seed:reset` ejecutado en BackEnd, configura este servicio con el proyecto `demo-estudiemos`, `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` y `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085`. En el `.env` local configura las mismas variables `SEED_A_EMAIL`, `SEED_A_PASSWORD`, `SEED_B_EMAIL`, `SEED_B_PASSWORD`, `SEED_C_EMAIL` y `SEED_C_PASSWORD` de la API.
 
 Ejecuta `npm ci` y `npm run dev`. Desde otra terminal de este repositorio ejecuta **`npm run seed:verify`** con las salas libres. La verificación inicia sesión contra el emulador para cada usuario, une A y B a DEMB3333 y C a DEMA2222, comprueba los participantes y cierra los sockets. Puedes usar DEMC4444 para probar el historial de 120 mensajes mediante la API.
+
+## TS-10 · Prueba de estabilidad
+
+`npm run soak` simula 4 participantes durante 10 minutos contra el servidor publicado: alternan micrófono, cámara y pantalla, miden la latencia y al final comprueban que todos vean los mismos estados. Configuración, resultado esperado y el protocolo manual con video en **[docs/PRUEBA_ESTABILIDAD.md](docs/PRUEBA_ESTABILIDAD.md)**.

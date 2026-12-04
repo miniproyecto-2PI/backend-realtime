@@ -37,3 +37,13 @@ export function createIceConfig(source: NodeJS.ProcessEnv, now = Date.now) {
     return { iceServers };
   };
 }
+
+/** Resumen sin secretos para el log de arranque (TS-10): ayuda a diagnosticar llamadas que no conectan. */
+export function describeIce(source: NodeJS.ProcessEnv): { message: string; relay: boolean } {
+  const count = (raw: string | undefined) => (raw ?? '').split(',').filter(value => value.trim()).length;
+  const stun = count(source.ICE_STUN_URLS);
+  const turn = count(source.ICE_TURN_URLS);
+  const mode = !turn ? 'sin TURN: las llamadas entre redes restrictivas pueden fallar'
+    : source.ICE_TURN_SECRET?.trim() ? 'credenciales temporales (coturn)' : 'credencial fija';
+  return { message: `[ICE] STUN: ${stun} URL(s) · TURN: ${turn} URL(s) · ${mode}`, relay: turn > 0 };
+}
