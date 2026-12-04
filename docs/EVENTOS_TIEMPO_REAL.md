@@ -23,7 +23,7 @@ La presencia sigue deduplicada por `uid`; para WebRTC, cada pestaña/dispositivo
 
 `to` y `from` son IDs de peer, no UIDs. El servidor deriva `from` del socket autenticado y comprueba que ambos pertenezcan a la sala. El ack confirma el enrutamiento, no que el navegador remoto procesó el mensaje. Se devuelve `FORBIDDEN` si no se puede enrutar y `VALIDATION_ERROR` si el payload no cumple el contrato. Límite de malla: **6 conexiones activas** por sala (una pestaña ocupa un lugar); el ingreso adicional devuelve `ROOM_FULL`.
 
-`ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Para coturn, configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores. Las credenciales valen una hora; solicitar configuración nueva antes de crear conexiones o reiniciar ICE si ya vencieron. Sin TURN no se garantiza conectividad entre redes restrictivas.
+`ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Si no se configura STUN, `webrtc:config` entrega `stun:stun.l.google.com:19302` y `stun:stun1.l.google.com:19302`: una lista vacía solo produce candidatos locales y dos redes distintas nunca se conectan. Para un proveedor con usuario fijo (ExpressTURN) configurá `ICE_TURN_USERNAME` e `ICE_TURN_CREDENTIAL`; el navegador recibe ese usuario, así que usá una cuenta exclusiva del proyecto. Para coturn, configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores. Las credenciales valen una hora; solicitar configuración nueva antes de crear conexiones o reiniciar ICE si ya vencieron. Sin TURN no se garantiza conectividad entre redes restrictivas.
 
 ### TS-09 · Contrato de presencia y reconexión
 

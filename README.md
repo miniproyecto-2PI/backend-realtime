@@ -92,7 +92,10 @@ cp .env.example .env
 | `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Una de las opciones | Credenciales por separado |
 | `FIREBASE_SERVICE_ACCOUNT_PATH` | Una de las opciones | Ruta a un JSON local (ignorado por git) |
 | `FIREBASE_AUTH_EMULATOR_HOST` | No | Emulador local de Firebase Auth |
-| `STUN_SERVER_URL` | No (Sprint 4) | Servidor STUN/TURN para WebRTC |
+| `ICE_STUN_URLS` | No | STUN separados por coma. Vacío ⇒ STUN público de Google (`STUN_SERVER_URL` se acepta como nombre anterior) |
+| `ICE_TURN_URLS` | **Recomendada en producción** | TURN separados por coma (`turn:` / `turns:`). Sin TURN, redes con NAT estricto (datos móviles) pueden no conectarse |
+| `ICE_TURN_USERNAME` + `ICE_TURN_CREDENTIAL` | Con `ICE_TURN_URLS` (modo fijo) | Usuario y contraseña fijos del proveedor (p. ej. ExpressTURN, el del enunciado) |
+| `ICE_TURN_SECRET` | Con `ICE_TURN_URLS` (modo coturn) | `static-auth-secret` de coturn; el servidor emite credenciales de 1 h. No se mezcla con el modo fijo |
 
 Sin credenciales el servidor arranca y `/health` responde, pero **todas** las conexiones Socket.IO se rechazan con `SERVICE_UNAVAILABLE`.
 
@@ -147,6 +150,8 @@ Las pruebas no usan Firebase: inyectan un verificador de tokens en memoria ([tes
    - `NODE_ENV=production`, `HOST=0.0.0.0` (Render asigna `PORT`)
    - `CORS_ORIGIN` = URL del frontend en Vercel
    - `FIREBASE_SERVICE_ACCOUNT_KEY` = JSON de la cuenta de servicio (**mismo proyecto que el Backend API**)
+   - `ICE_TURN_URLS` + `ICE_TURN_USERNAME` + `ICE_TURN_CREDENTIAL` = datos de la cuenta TURN (sin TURN la videollamada falla entre redes con NAT estricto)
+4. Verificación: `GET /health` incluye `webrtc: { stunServers, turn }` (`ninguno` · `estatico` · `temporal` · `invalido`), sin URLs ni credenciales. Los logs de arranque muestran la misma línea `[WebRTC] Servidores ICE: …`.
 
 ---
 
