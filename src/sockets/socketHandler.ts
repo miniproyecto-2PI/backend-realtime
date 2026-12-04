@@ -6,7 +6,7 @@ import { WatchRoom, watchRoom } from '../services/room.watch';
 import { LookupEntry, lookupEntry, Participant } from '../services/room.entry';
 import { createIceConfig } from '../config/ice';
 import { parseRoomId, parseRoomPayload, parseSignal, signalEvents } from './signaling';
-import { combineMedia, MEDIA_OFF, MediaState, parseMediaState } from './mediaState';
+import { combineMedia, MEDIA_OFF, MediaState, parseMediaState, sameMedia } from './mediaState';
 
 // Catálogo de eventos: docs/EVENTOS_TIEMPO_REAL.md
 
@@ -167,6 +167,8 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         return peer ? [{ peerId, uid: (peer.data as SocketData).user.uid, media: peerMedia(peer) }] : [];
       });
       socket.emit('room:peers', { roomId: id, peers });
+      // US-13: estado real de cada conexión para quien llega tarde, antes de la presencia.
+      socket.emit('media:states', { roomId: id, states: peers });
       if (!alreadyJoined) socket.to(channel).emit('room:peer-joined', { roomId: id, peer: { peerId: socket.id, uid, media: peerMedia(socket) } });
       const people = participants(channel);
       socket.emit('room:participants', { roomId: id, participants: [...people.values()] });
@@ -194,22 +196,25 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       }
       reply?.(createSocketSuccess({ roomId, left }));
     });
-    socket.on('room:media-state', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
+    // US-13: el estado vive en memoria por conexión; se borra al salir o desconectarse.
+    const updateMedia = (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
       const reply = typeof ack === 'function' ? ack : undefined;
       const roomId = parseRoomPayload(payload);
       const media = parseMediaState(payload && typeof payload === 'object' && 'media' in payload ? payload.media : undefined);
       if (!roomId || !media) return reply?.(createSocketError('VALIDATION_ERROR', 'Estado de medios inválido.'));
       const channel = 'room:' + roomId;
       if (!socket.rooms.has(channel)) return reply?.(createSocketError('FORBIDDEN', 'Únete primero a la sala.'));
-      const previous = peerMedia(socket);
-      if (media.micEnabled !== previous.micEnabled || media.cameraEnabled !== previous.cameraEnabled ||
-          Boolean(media.screenEnabled) !== Boolean(previous.screenEnabled)) {
+      const changed = !sameMedia(media, peerMedia(socket));
+      if (changed) {
         socket.data.media = media;
         namespace.to(channel).emit('room:peer-media', { roomId, peerId: socket.id, media });
+        namespace.to(channel).emit('media:state-changed', { roomId, peerId: socket.id, uid, media });
         namespace.to(channel).emit('room:participant-updated', { roomId, participant: participants(channel).get(uid) });
       }
-      reply?.(createSocketSuccess({ updated: true }));
-    });
+      reply?.(createSocketSuccess({ updated: changed, media }));
+    };
+    socket.on('room:media-state', updateMedia);
+    socket.on('media:state-changed', updateMedia);
     socket.on('webrtc:config', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
       if (typeof ack !== 'function') return;
       const roomId = parseRoomPayload(payload);

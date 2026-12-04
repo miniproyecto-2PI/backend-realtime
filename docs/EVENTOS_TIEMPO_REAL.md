@@ -7,6 +7,7 @@
 | 0.3 | 2026-11-29 | Sprint 4 | Señalización WebRTC e ICE por conexión |
 | 0.4 | 2026-11-29 | Sprint 4 | Estado de medios en presencia (US-09) |
 | 0.5 | 2026-11-29 | Sprint 4 | Salida explícita de la sala (US-12) |
+| 0.6 | 2026-12-04 | Sprint 5 | Control de estados AV: `media:state-changed` y `media:states` (US-13) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -76,8 +77,30 @@ y restablecer la red. El otro recibe la salida y el nuevo ingreso. El cliente re
 recibe el listado actual sin duplicados. Con dos pestañas del mismo usuario se anuncia su
 salida solo al cerrar la última. Si se eliminó la sala mientras estaba desconectado,
 el intento automático recibe `room:deleted`. Las pruebas están en `tests/reconnect.test.ts`
-y `tests/presence.test.ts`. Los eventos de video y estados de los siguientes sprints
-se versionarán aquí cuando se implemente su contrato.
+y `tests/presence.test.ts`.
+
+### US-13 · Control de estados de audio y video
+
+El servidor guarda **en memoria** el estado de medios de cada conexión (`peerId`) mientras está en la sala. No escribe en Firestore. El estado se borra al salir con `room:leave`, al cambiar de sala o al desconectarse; si la persona vuelve, arranca apagado y su cliente vuelve a publicar el estado real de sus dispositivos.
+
+| Evento | Emisor → destinatario | Datos |
+|---|---|---|
+| `media:state-changed` | Cliente unido → servidor | `{ roomId, media: { micEnabled, cameraEnabled, screenEnabled? } }`. Alias del evento anterior `room:media-state`; ambos hacen lo mismo. Ack `{ ok: true, data: { updated, media } }`; `updated` es `false` si el estado no cambió. |
+| `media:state-changed` | Servidor → toda la sala, incluido el emisor | `{ roomId, peerId, uid, media }`. Se emite solo cuando el estado cambia. Pintar el ícono tachado en el recuadro de ese `peerId`. |
+| `media:states` | Servidor → socket que ingresa | `{ roomId, states: [{ peerId, uid, media }] }`, incluida la conexión propia. Llega justo después de `room:peers` y antes de `room:participants`. Es el estado inicial para quien llega tarde. |
+
+Por compatibilidad con el Sprint 4 se siguen emitiendo `room:peer-media` (mismos datos sin `uid`) y `room:participant-updated` (estado combinado de todas las pestañas del usuario). Un cliente nuevo puede escuchar solo `media:state-changed` y `media:states`.
+
+Errores del ack: `VALIDATION_ERROR` si `media` no trae booleanos, `FORBIDDEN` si el socket no está en la sala. El servidor ignora cualquier `uid` o `peerId` del cuerpo: el emisor sale del token.
+
+```ts
+socket.on('media:states', ({ states }) => states.forEach(s => pintarEstado(s.peerId, s.media)));
+socket.on('media:state-changed', ({ peerId, media }) => pintarEstado(peerId, media));
+// Al presionar «Silenciar»:
+socket.emit('media:state-changed', { roomId, media: { micEnabled: false, cameraEnabled } });
+```
+
+Pruebas: `tests/media-states.test.ts` (llegada tardía con estados mixtos, difusión solo a la sala, 10 cambios seguidos sin caída, limpieza al salir).
 
 Este documento es la fuente única para nombres de eventos, quién los emite y qué datos llevan. El frontend y el backend-realtime **deben** usar exactamente estos nombres. Cada evento nuevo de los sprints 2 a 5 (chat, presencia, WebRTC, estados de media) se agrega aquí antes de programarlo (TS-09).
 
@@ -185,7 +208,7 @@ Nombres propuestos por el backlog. Se confirman aquí cuando se programan.
 | Evento | Sprint | Historia |
 |---|---|---|
 | Señalización WebRTC (oferta/respuesta SDP, candidatos ICE) | 4 | TS-03, US-12 |
-| Estados de media (micrófono, cámara, pantalla) | 5 | US-13, US-14 |
+| Pantalla compartida | 5 | US-14 |
 
 ## US-07 · Cambios de una sala
 

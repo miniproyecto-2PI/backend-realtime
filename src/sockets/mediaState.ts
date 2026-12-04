@@ -21,3 +21,8 @@ export function combineMedia(first: MediaState, second: MediaState): MediaState 
     ...(first.screenEnabled || second.screenEnabled ? { screenEnabled: true } : {}),
   };
 }
+
+export function sameMedia(first: MediaState, second: MediaState): boolean {
+  return first.micEnabled === second.micEnabled && first.cameraEnabled === second.cameraEnabled &&
+    Boolean(first.screenEnabled) === Boolean(second.screenEnabled);
+}
