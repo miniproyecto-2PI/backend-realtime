@@ -4,7 +4,7 @@ import { parseChatInput, saveMessage } from '../services/chat.service';
 import { SocketData } from '../types/auth.types';
 import { WatchRoom, watchRoom } from '../services/room.watch';
 import { LookupEntry, lookupEntry, Participant } from '../services/room.entry';
-import { createIceConfig } from '../config/ice';
+import { createIceProvider } from '../config/ice';
 import { parseRoomId, parseRoomPayload, parseSignal, signalEvents } from './signaling';
 import { combineMedia, MEDIA_OFF, MediaState, parseMediaState } from './mediaState';
 
@@ -36,7 +36,7 @@ export function createSocketSuccess<T>(data: T): SocketAckResponse<T> {
  */
 export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watchRoom, lookup: LookupEntry = lookupEntry, persist = saveMessage): void {
   ioInstance = io;
-  const iceConfig = createIceConfig(process.env);
+  const iceProvider = createIceProvider(process.env);
   const namespace = io.of('/');
 
   // Un observador por canal ocupado. Socket.IO elimina el canal al salir el último socket.
@@ -65,6 +65,7 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
 
   io.on('connection', (socket: Socket) => {
     const { uid } = (socket.data as SocketData).user;
+    const getIceConfig = iceProvider(socket.id);
     console.log(`[Socket.IO] Cliente conectado: ${socket.id} uid=${uid} (Total: ${io.engine.clientsCount})`);
 
     // Evento ping con respuesta estándar
@@ -210,12 +211,20 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       }
       reply?.(createSocketSuccess({ updated: true }));
     });
-    socket.on('webrtc:config', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
+    socket.on('webrtc:config', async (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
       if (typeof ack !== 'function') return;
       const roomId = parseRoomPayload(payload);
       if (!roomId) return ack(createSocketError('VALIDATION_ERROR', 'ID de sala inválido.'));
-      if (!socket.rooms.has('room:' + roomId)) return ack(createSocketError('FORBIDDEN', 'Únete primero a la sala.'));
-      ack(createSocketSuccess(iceConfig(socket.id)));
+      const channel = 'room:' + roomId;
+      if (!socket.rooms.has(channel)) return ack(createSocketError('FORBIDDEN', 'Únete primero a la sala.'));
+      try {
+        const config = await getIceConfig();
+        if (!socket.rooms.has(channel)) return ack(createSocketError('FORBIDDEN', 'Ya no estás en la sala.'));
+        ack(createSocketSuccess(config));
+      } catch {
+        console.warn('[WebRTC] No se pudieron emitir credenciales TURN.');
+        ack(createSocketError('SERVICE_UNAVAILABLE', 'No se pudo obtener la configuración ICE.'));
+      }
     });
     for (const event of signalEvents) {
       socket.on(event, (payload: unknown, ack?: (response: SocketAckResponse) => void) => {

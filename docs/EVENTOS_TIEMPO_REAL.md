@@ -25,6 +25,8 @@ La presencia sigue deduplicada por `uid`; para WebRTC, cada pestaña/dispositivo
 
 `ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Para coturn, configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores. Las credenciales valen una hora; solicitar configuración nueva antes de crear conexiones o reiniciar ICE si ya vencieron. Sin TURN no se garantiza conectividad entre redes restrictivas.
 
+Alternativa administrada: creá una [clave de Cloudflare Realtime TURN](https://developers.cloudflare.com/realtime/turn/generate-credentials/) y configurá `CLOUDFLARE_TURN_KEY_ID` y `CLOUDFLARE_TURN_KEY_SECRET` solo en Realtime. No mezcles este modo con `ICE_TURN_URLS` ni `ICE_TURN_SECRET`. Realtime solicita credenciales de una hora al proveedor y las reutiliza por socket durante hasta 55 minutos. El navegador recibe las credenciales temporales, no el secreto. Si el proveedor falla, el ack devuelve `SERVICE_UNAVAILABLE` sin exponer sus detalles. Si no se configura ningún servidor ICE, el resultado es `iceServers: []`; eso no habilita un relay.
+
 ### TS-09 · Contrato de presencia y reconexión
 
 Desde US-09, cada participante de presencia incluye `media: { micEnabled, cameraEnabled, screenEnabled? }`. Los valores iniciales son apagados; el servidor reúne el estado activo de las pestañas del mismo UID, sin consultar Firestore al silenciar. El autor de chat no incluye estado de medios.
