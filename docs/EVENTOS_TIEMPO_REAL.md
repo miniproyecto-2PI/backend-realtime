@@ -8,6 +8,7 @@
 | 0.4 | 2026-11-29 | Sprint 4 | Estado de medios en presencia (US-09) |
 | 0.5 | 2026-11-29 | Sprint 4 | Salida explícita de la sala (US-12) |
 | 0.6 | 2026-12-04 | Sprint 5 | Control de estados AV: `media:state-changed` y `media:states` (US-13) |
+| 0.7 | 2026-12-04 | Sprint 5 | Pantalla compartida: `screen:start`, `screen:stop`, `screen:started`, `screen:stopped` y código `SCREEN_BUSY` (US-14) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -101,6 +102,40 @@ socket.emit('media:state-changed', { roomId, media: { micEnabled: false, cameraE
 ```
 
 Pruebas: `tests/media-states.test.ts` (llegada tardía con estados mixtos, difusión solo a la sala, 10 cambios seguidos sin caída, limpieza al salir).
+
+### US-14 · Compartir pantalla
+
+El video de la pantalla viaja por WebRTC: el cliente cambia la pista de video de cada conexión con `replaceTrack`, sin renegociar. El servidor solo coordina **quién presenta**. Decisión de producto: **un presentador a la vez por sala**. El servidor guarda en memoria la conexión que presenta y la libera sola si esa conexión sale de la sala, cambia de sala, se desconecta o la sala se elimina.
+
+| Evento | Emisor → destinatario | Datos |
+|---|---|---|
+| `screen:start` | Cliente unido → servidor | `{ roomId }`. Conserva micrófono y cámara y marca `screenEnabled: true`. Ack `{ ok: true, data: { roomId, presenting: true, presenter } }`. Repetirlo no cambia nada. |
+| `screen:stop` | Cliente unido → servidor | `{ roomId }`. Ack `{ ok: true, data: { roomId, presenting: false, presenter } }`, donde `presenter` es quien presenta ahora o `null`. Es idempotente y no detiene la presentación de otra persona. |
+| `screen:started` | Servidor → toda la sala, incluido quien presenta | `{ roomId, presenter: { peerId, uid, name, startedAt } }`. Mostrar lo compartido como vista principal y anunciar «<name> está presentando» en la región `aria-live`. |
+| `screen:stopped` | Servidor → toda la sala | `{ roomId, presenter, reason }`. `reason` es `stopped` (lo detuvo desde la aplicación o el navegador) o `left` (salió o perdió la conexión). Volver a la cuadrícula normal y anunciarlo. |
+| `media:states` | Servidor → socket que ingresa | Incluye `presenter` (o `null`) para quien llega durante una presentación. |
+
+Publicar `media:state-changed` con `screenEnabled: true` o `false` equivale a `screen:start` o `screen:stop`, así que el fin desde el botón del navegador (evento `ended` de la pista) puede usar cualquiera de los dos. Cada cambio también se emite como `media:state-changed` con `screenEnabled`.
+
+Errores del ack: `SCREEN_BUSY` («<name> ya está presentando. Espera a que termine para compartir tu pantalla.») si otra conexión presenta; en ese caso la sala no cambia. `VALIDATION_ERROR` si falta el ID de sala y `FORBIDDEN` si el socket no está en ella. Cancelar el selector o no tener soporte (celular) se resuelve en el cliente: no se emite nada.
+
+```ts
+async function presentar() {
+  // Si la persona cancela el selector, getDisplayMedia falla y la sala no cambia.
+  const pantalla = await navigator.mediaDevices.getDisplayMedia({ video: true });
+  const pista = pantalla.getVideoTracks()[0];
+  const ack = await socket.timeout(5000).emitWithAck('screen:start', { roomId });
+  if (!ack.ok) { pista.stop(); return anunciar(ack.error.message); } // SCREEN_BUSY
+  reemplazarVideo(pista);
+  pista.onended = () => { restaurarCamara(); socket.emit('screen:stop', { roomId }); };
+}
+socket.on('screen:started', ({ presenter }) => anunciar(`${presenter.name} está presentando`));
+socket.on('screen:stopped', ({ presenter }) => anunciar(`${presenter.name} dejó de presentar`));
+```
+
+Orden recomendado (el del ejemplo): abrir primero el selector y emitir `screen:start` solo cuando ya hay pista. Si el ack devuelve `SCREEN_BUSY`, detener la pista y mostrar el mensaje.
+
+Pruebas: `tests/screen-share.test.ts` (inicio y fin para toda la sala, fin por estado de medios, un solo presentador, llegada tardía, liberación al salir, cambiar de sala, desconectarse o eliminar la sala).
 
 Este documento es la fuente única para nombres de eventos, quién los emite y qué datos llevan. El frontend y el backend-realtime **deben** usar exactamente estos nombres. Cada evento nuevo de los sprints 2 a 5 (chat, presencia, WebRTC, estados de media) se agrega aquí antes de programarlo (TS-09).
 
@@ -201,14 +236,9 @@ socket.connect();
 
 ---
 
-## 4. Próximos eventos (planificados, aún no implementados)
+## 4. Próximos eventos
 
-Nombres propuestos por el backlog. Se confirman aquí cuando se programan.
-
-| Evento | Sprint | Historia |
-|---|---|---|
-| Señalización WebRTC (oferta/respuesta SDP, candidatos ICE) | 4 | TS-03, US-12 |
-| Pantalla compartida | 5 | US-14 |
+Todos los eventos del backlog hasta el Sprint 5 (chat, presencia, señalización WebRTC, estados de medios y pantalla compartida) están implementados y descritos arriba. Un evento nuevo se agrega aquí antes de programarlo.
 
 ## US-07 · Cambios de una sala
 

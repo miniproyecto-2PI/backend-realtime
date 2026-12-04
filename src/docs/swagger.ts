@@ -13,6 +13,7 @@ const ERROR_CODES = [
   'NOT_FOUND',
   'ROOM_NOT_FOUND',
   'ROOM_FULL',
+  'SCREEN_BUSY',
   'SERVICE_UNAVAILABLE',
   'INTERNAL',
 ];
@@ -81,6 +82,8 @@ Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 **US-09:** \`room:participants\`, \`room:user-joined\` y \`room:user-left\` identifican al participante por UID, nombre y avatar. Incluyen \`media: { micEnabled, cameraEnabled, screenEnabled? }\`. El cliente publica su estado mediante \`room:media-state\`; el servidor notifica \`room:peer-media\` (por socket) y \`room:participant-updated\` (por usuario).
 
 **US-13:** \`media:state-changed\` (cliente → servidor, alias de \`room:media-state\`) publica \`{ roomId, media }\`; el servidor lo reenvía a toda la sala como \`{ roomId, peerId, uid, media }\` solo si cambió. Quien entra recibe \`media:states\` con \`{ roomId, states: [{ peerId, uid, media }] }\` para ver los estados desde el primer momento.
+
+**US-14:** \`screen:start\` y \`screen:stop\` reciben \`{ roomId }\`. El servidor admite un presentador por sala y avisa a todos con \`screen:started\` \`{ roomId, presenter: { peerId, uid, name, startedAt } }\` y \`screen:stopped\` \`{ roomId, presenter, reason: 'stopped' | 'left' }\`. Si otra persona presenta, el ack devuelve \`SCREEN_BUSY\`. Quien llega tarde recibe \`presenter\` en \`media:states\`.
 
 **US-12:** \`room:leave\` recibe \`{ roomId }\` y confirma \`{ roomId, left }\`. Al salir o cerrar la conexión se emite \`room:peer-left\`; si no quedan pestañas del usuario, también \`room:user-left\` con su nombre.
 
