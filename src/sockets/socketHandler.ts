@@ -37,6 +37,11 @@ export function createSocketSuccess<T>(data: T): SocketAckResponse<T> {
 export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watchRoom, lookup: LookupEntry = lookupEntry, persist = saveMessage): void {
   ioInstance = io;
   const iceConfig = createIceConfig(process.env);
+  const { stunServers, turn } = iceConfig.summary;
+  console.log(`[WebRTC] Servidores ICE: ${stunServers} STUN, TURN ${turn}.`);
+  if (turn === 'ninguno') {
+    console.warn('[WebRTC] Sin TURN: dos redes con NAT estricto (p. ej. datos móviles) pueden no conectarse.');
+  }
   const namespace = io.of('/');
 
   // Un observador por canal ocupado. Socket.IO elimina el canal al salir el último socket.

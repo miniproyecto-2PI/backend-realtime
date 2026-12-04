@@ -119,6 +119,14 @@ HTTP: \`{ error: { code, message, fields } }\`. Acks de Socket.IO: \`{ ok: false
           description: { type: 'string', example: 'Servidor de Tiempo Real (Socket.IO & WebRTC Signaling)' },
           environment: { type: 'string', example: 'production' },
           activeSockets: { type: 'number', example: 5 },
+          webrtc: {
+            type: 'object',
+            description: 'Servidores ICE que recibe el navegador, sin URLs ni credenciales.',
+            properties: {
+              stunServers: { type: 'number', example: 2 },
+              turn: { type: 'string', enum: ['ninguno', 'estatico', 'temporal', 'invalido'], example: 'estatico' },
+            },
+          },
           uptimeSeconds: { type: 'number', example: 340 },
           timestamp: { type: 'string', format: 'date-time', example: '2026-11-06T11:00:00.000Z' },
           version: { type: 'string', example: '1.0.0' },

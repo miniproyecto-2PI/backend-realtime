@@ -18,7 +18,10 @@ describe('HTTP del servidor de tiempo real', () => {
   it('el health check responde aunque Firebase no esté configurado', async () => {
     const res = await request(server.httpServer).get('/health');
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: 'UP', service: 'backend-realtime', activeSockets: expect.any(Number) });
+    expect(res.body).toMatchObject({
+      status: 'UP', service: 'backend-realtime', activeSockets: expect.any(Number),
+      webrtc: { stunServers: expect.any(Number), turn: expect.any(String) },
+    });
   });
 
   it('404 con el formato estándar TS-05', async () => {
