@@ -26,4 +26,8 @@ services:
         sync: false
       - key: ICE_TURN_SECRET
         sync: false
+      - key: ICE_TURN_USERNAME
+        sync: false
+      - key: ICE_TURN_PASSWORD
+        sync: false
 

@@ -74,6 +74,8 @@ Sin token, o con un token inválido o vencido, la conexión se rechaza y el clie
 
 Las señales solo se enrutan entre peers de la misma sala autenticada. Capacidad: 6 conexiones; el siguiente ingreso devuelve \`ROOM_FULL\`.
 
+Para TURN se puede usar **ExpressTURN Free** con \`ICE_TURN_USERNAME\` y \`ICE_TURN_PASSWORD\`, o **coturn** con \`ICE_TURN_SECRET\`. En ambos casos se configura \`ICE_TURN_URLS\`. No se mezclan los modos y el formato de \`webrtc:config\` no cambia.
+
 Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 
 **US-09:** \`room:participants\`, \`room:user-joined\` y \`room:user-left\` identifican al participante por UID, nombre y avatar. Incluyen \`media: { micEnabled, cameraEnabled, screenEnabled? }\`. El cliente publica su estado mediante \`room:media-state\`; el servidor notifica \`room:peer-media\` (por socket) y \`room:participant-updated\` (por usuario).
