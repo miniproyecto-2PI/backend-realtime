@@ -76,6 +76,10 @@ Las señales solo se enrutan entre peers de la misma sala autenticada. Capacidad
 
 Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 
+**US-09:** \`room:participants\`, \`room:user-joined\` y \`room:user-left\` identifican al participante por UID, nombre y avatar. Incluyen \`media: { micEnabled, cameraEnabled, screenEnabled? }\`. El cliente publica su estado mediante \`room:media-state\`; el servidor notifica \`room:peer-media\` (por socket) y \`room:participant-updated\` (por usuario).
+
+**US-12:** \`room:leave\` recibe \`{ roomId }\` y confirma \`{ roomId, left }\`. Al salir o cerrar la conexión se emite \`room:peer-left\`; si no quedan pestañas del usuario, también \`room:user-left\` con su nombre.
+
 ### Contrato de errores (TS-05)
 HTTP: \`{ error: { code, message, fields } }\`. Acks de Socket.IO: \`{ ok: false, error: { code, message, fields } }\`.
 `,

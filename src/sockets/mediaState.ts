@@ -1,0 +1,23 @@
+export interface MediaState {
+  micEnabled: boolean;
+  cameraEnabled: boolean;
+  screenEnabled?: boolean;
+}
+
+export const MEDIA_OFF: MediaState = { micEnabled: false, cameraEnabled: false };
+
+export function parseMediaState(value: unknown): MediaState | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  const { micEnabled, cameraEnabled, screenEnabled } = value as Record<string, unknown>;
+  if (typeof micEnabled !== 'boolean' || typeof cameraEnabled !== 'boolean' ||
+      (screenEnabled !== undefined && typeof screenEnabled !== 'boolean')) return;
+  return { micEnabled, cameraEnabled, ...(screenEnabled ? { screenEnabled: true } : {}) };
+}
+
+export function combineMedia(first: MediaState, second: MediaState): MediaState {
+  return {
+    micEnabled: first.micEnabled || second.micEnabled,
+    cameraEnabled: first.cameraEnabled || second.cameraEnabled,
+    ...(first.screenEnabled || second.screenEnabled ? { screenEnabled: true } : {}),
+  };
+}
