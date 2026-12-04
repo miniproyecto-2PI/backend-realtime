@@ -17,13 +17,19 @@ La presencia sigue deduplicada por `uid`; para WebRTC, cada pestaña/dispositivo
 | `room:peers` | Servidor → socket que ingresa | `{ roomId, peers: [{ peerId, uid }] }`, incluido el socket propio. |
 | `room:peer-joined` | Servidor → otros sockets | `{ roomId, peer: { peerId, uid } }` por cada conexión nueva. |
 | `room:peer-left` | Servidor → otros sockets | `{ roomId, peerId }` por cambio de sala o desconexión. Cerrar ese RTCPeerConnection. |
-| `webrtc:config` | Socket unido → servidor | `{ roomId }`; ack con `{ iceServers }`. Si hay TURN devuelve credenciales temporales, nunca el secreto. |
+| `webrtc:config` | Socket unido → servidor | `{ roomId }`; ack con `{ iceServers }`. Si hay TURN devuelve la credencial de conexión que usa el navegador, no el secreto compartido de coturn. |
 | `webrtc:offer`, `webrtc:answer` | Socket unido → servidor → destinatario | Entrada `{ roomId, to, description: { type, sdp } }`; salida `{ roomId, from, description }`. |
 | `webrtc:ice-candidate` | Socket unido → servidor → destinatario | Entrada `{ roomId, to, candidate }`; salida `{ roomId, from, candidate }`. |
 
 `to` y `from` son IDs de peer, no UIDs. El servidor deriva `from` del socket autenticado y comprueba que ambos pertenezcan a la sala. El ack confirma el enrutamiento, no que el navegador remoto procesó el mensaje. Se devuelve `FORBIDDEN` si no se puede enrutar y `VALIDATION_ERROR` si el payload no cumple el contrato. Límite de malla: **6 conexiones activas** por sala (una pestaña ocupa un lugar); el ingreso adicional devuelve `ROOM_FULL`.
 
-`ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Para coturn, configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores. Las credenciales valen una hora; solicitar configuración nueva antes de crear conexiones o reiniciar ICE si ya vencieron. Sin TURN no se garantiza conectividad entre redes restrictivas.
+`ICE_STUN_URLS` y `ICE_TURN_URLS` son listas separadas por comas. Sin TURN no se garantiza conectividad entre redes restrictivas.
+
+**ExpressTURN Free.** En el servicio Realtime de Render, configurá `ICE_STUN_URLS` (ejemplo: `stun:stun.expressturn.com:3478`) y `ICE_TURN_URLS` con el host de relay indicado por el proveedor. Para el host Free documentado: `turn:free.expressturn.com:3478?transport=udp,turn:free.expressturn.com:3478?transport=tcp`. Guardá el usuario y la contraseña **del relay**, no los de tu cuenta del panel, como `ICE_TURN_USERNAME` e `ICE_TURN_PASSWORD`. Dejá vacío `ICE_TURN_SECRET`. El backend entrega al socket de la sala la credencial de conexión de TURN; no la incluyas en el repositorio, el bundle de Vite ni las capturas. Usá una credencial dedicada que puedas revocar. [Documentación de ExpressTURN](https://www.expressturn.com/blog/nextcloud-talk-turn-server-setup#step-3-add-a-turn-server).
+
+**coturn.** Configurá `use-auth-secret` y compartí `static-auth-secret` con `ICE_TURN_SECRET` únicamente en los servidores, sin configurar `ICE_TURN_USERNAME` ni `ICE_TURN_PASSWORD`. Las credenciales generadas valen una hora; solicitá una configuración nueva para iniciar o reiniciar ICE si vencieron.
+
+Después del despliegue, volvé a entrar a la sala y verificá una llamada entre Wi-Fi y datos móviles. Un par ICE seleccionado con un candidato `relay` es evidencia de que se usó TURN.
 
 ### TS-09 · Contrato de presencia y reconexión
 
