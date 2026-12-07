@@ -4,6 +4,14 @@ export interface MediaState {
   screenEnabled?: boolean;
 }
 
+/** US-14: conexión que comparte pantalla en una sala (una a la vez). */
+export interface Presenter {
+  peerId: string;
+  uid: string;
+  name: string;
+  startedAt: string;
+}
+
 export const MEDIA_OFF: MediaState = { micEnabled: false, cameraEnabled: false };
 
 export function parseMediaState(value: unknown): MediaState | undefined {
