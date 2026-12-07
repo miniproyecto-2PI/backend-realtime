@@ -4,7 +4,8 @@ import { parseChatInput, saveMessage } from '../services/chat.service';
 import { SocketData } from '../types/auth.types';
 import { WatchRoom, watchRoom } from '../services/room.watch';
 import { LookupEntry, lookupEntry, Participant } from '../services/room.entry';
-import { createIceConfig } from '../config/ice';
+import { createIceConfig, describeIce } from '../config/ice';
+import { createReportLimiter, parseConnectionReport } from './diagnostics';
 import { parseRoomId, parseRoomPayload, parseSignal, signalEvents } from './signaling';
 import { combineMedia, MEDIA_OFF, MediaState, parseMediaState, Presenter, sameMedia } from './mediaState';
 
@@ -37,6 +38,8 @@ export function createSocketSuccess<T>(data: T): SocketAckResponse<T> {
 export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watchRoom, lookup: LookupEntry = lookupEntry, persist = saveMessage): void {
   ioInstance = io;
   const iceConfig = createIceConfig(process.env);
+  const ice = describeIce(process.env);
+  (ice.relay ? console.log : console.warn)(ice.message);
   const namespace = io.of('/');
 
   // Un observador por canal ocupado. Socket.IO elimina el canal al salir el último socket.
@@ -275,6 +278,23 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         reply?.(createSocketSuccess({ delivered: true }));
       });
     }
+    // TS-10: el navegador informa cómo va cada conexión entre pares para dejarlo en los logs.
+    const allowReport = createReportLimiter();
+    socket.on('webrtc:connection-state', (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
+      const reply = typeof ack === 'function' ? ack : undefined;
+      const roomId = parseRoomPayload(payload);
+      const report = parseConnectionReport(payload);
+      if (!roomId || !report) return reply?.(createSocketError('VALIDATION_ERROR', 'Reporte de conexión inválido.'));
+      if (!socket.rooms.has('room:' + roomId)) return reply?.(createSocketError('FORBIDDEN', 'Únete primero a la sala.'));
+      if (!allowReport()) return reply?.(createSocketSuccess({ logged: false }));
+      const detail = `uid=${uid} de=${socket.id} para=${report.peerId} sala=${roomId}` +
+        (report.candidateType ? ` candidato=${report.candidateType}` : '') +
+        (report.restarts !== undefined ? ` reinicios=${report.restarts}` : '');
+      if (report.state === 'failed') console.error(`[WebRTC] Conexión fallida: ${detail}`);
+      else if (report.state === 'disconnected') console.warn(`[WebRTC] Conexión interrumpida: ${detail}`);
+      else console.log(`[WebRTC] Conexión ${report.state === 'connected' ? 'establecida' : report.state}: ${detail}`);
+      reply?.(createSocketSuccess({ logged: true }));
+    });
     const requestedRoom: unknown = socket.handshake.auth.roomId;
     if (requestedRoom !== undefined) {
       const roomId = typeof requestedRoom === 'string' ? requestedRoom.trim() : '';
@@ -331,4 +351,17 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
 
 export function getActiveClientsCount(): number {
   return ioInstance ? ioInstance.engine.clientsCount : 0;
+}
+
+/** TS-10: salas con gente y presentaciones activas, para vigilar las pruebas de estabilidad. */
+export function getRoomStats(): { activeRooms: number; presenting: number } {
+  if (!ioInstance) return { activeRooms: 0, presenting: 0 };
+  const rooms = [...ioInstance.of('/').adapter.rooms.keys()].filter(id => id.startsWith('room:'));
+  let presenting = 0;
+  for (const id of rooms) {
+    for (const socketId of ioInstance.of('/').adapter.rooms.get(id) ?? []) {
+      if ((ioInstance.of('/').sockets.get(socketId)?.data.media as MediaState | undefined)?.screenEnabled) presenting += 1;
+    }
+  }
+  return { activeRooms: rooms.length, presenting };
 }

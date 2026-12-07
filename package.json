@@ -5,6 +5,7 @@
   "main": "dist/server.js",
   "scripts": {
     "seed:verify": "tsx scripts/verify-seed.ts",
+    "soak": "tsx scripts/soak-session.ts",
     "build": "rimraf dist && tsc",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",

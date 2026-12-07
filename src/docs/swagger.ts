@@ -44,7 +44,7 @@ export const swaggerSpec = {
   openapi: '3.0.3',
   info: {
     title: 'Salón de Estudio Colaborativo - Backend Realtime',
-    version: '1.2.0',
+    version: '1.3.0',
     description: `
 Servidor de **tiempo real** del MiniProyecto 2 (Node.js + TypeScript + Socket.IO): chat, presencia de sala y señalización WebRTC.
 
@@ -84,6 +84,8 @@ Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 **US-13:** \`media:state-changed\` (cliente → servidor, alias de \`room:media-state\`) publica \`{ roomId, media }\`; el servidor lo reenvía a toda la sala como \`{ roomId, peerId, uid, media }\` solo si cambió. Quien entra recibe \`media:states\` con \`{ roomId, states: [{ peerId, uid, media }] }\` para ver los estados desde el primer momento.
 
 **US-14:** \`screen:start\` y \`screen:stop\` reciben \`{ roomId }\`. El servidor admite un presentador por sala y avisa a todos con \`screen:started\` \`{ roomId, presenter: { peerId, uid, name, startedAt } }\` y \`screen:stopped\` \`{ roomId, presenter, reason: 'stopped' | 'left' }\`. Si otra persona presenta, el ack devuelve \`SCREEN_BUSY\`. Quien llega tarde recibe \`presenter\` en \`media:states\`.
+
+**TS-10:** \`webrtc:connection-state\` \`{ roomId, peerId, state, candidateType?, restarts? }\` deja en los logs cada conexión entre pares fallida, interrumpida o establecida (máximo 30 reportes por minuto por socket). \`/health\` informa salas activas y presentaciones en curso.
 
 **US-12:** \`room:leave\` recibe \`{ roomId }\` y confirma \`{ roomId, left }\`. Al salir o cerrar la conexión se emite \`room:peer-left\`; si no quedan pestañas del usuario, también \`room:user-left\` con su nombre.
 
@@ -126,6 +128,8 @@ HTTP: \`{ error: { code, message, fields } }\`. Acks de Socket.IO: \`{ ok: false
           description: { type: 'string', example: 'Servidor de Tiempo Real (Socket.IO & WebRTC Signaling)' },
           environment: { type: 'string', example: 'production' },
           activeSockets: { type: 'number', example: 5 },
+          activeRooms: { type: 'number', example: 2, description: 'Salas con al menos una conexión (TS-10)' },
+          presenting: { type: 'number', example: 1, description: 'Conexiones compartiendo pantalla (US-14)' },
           uptimeSeconds: { type: 'number', example: 340 },
           timestamp: { type: 'string', format: 'date-time', example: '2026-11-06T11:00:00.000Z' },
           version: { type: 'string', example: '1.0.0' },
