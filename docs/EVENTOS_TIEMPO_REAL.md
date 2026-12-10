@@ -10,6 +10,7 @@
 | 0.6 | 2026-12-04 | Sprint 5 | Control de estados AV: `media:state-changed` y `media:states` (US-13) |
 | 0.7 | 2026-12-04 | Sprint 5 | Pantalla compartida: `screen:start`, `screen:stop`, `screen:started`, `screen:stopped` y código `SCREEN_BUSY` (US-14) |
 | 0.8 | 2026-12-04 | Sprint 5 | Registro de conexiones entre pares: `webrtc:connection-state` (TS-10) |
+| 0.9 | 2026-12-10 | Sprint 5 | Varios presentadores por sala: `presenters` en `media:states` y en el ack de `screen:start`/`screen:stop`; se retira `SCREEN_BUSY` (US-14) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -106,37 +107,38 @@ Pruebas: `tests/media-states.test.ts` (llegada tardía con estados mixtos, difus
 
 ### US-14 · Compartir pantalla
 
-El video de la pantalla viaja por WebRTC: el cliente cambia la pista de video de cada conexión con `replaceTrack`, sin renegociar. El servidor solo coordina **quién presenta**. Decisión de producto: **un presentador a la vez por sala**. El servidor guarda en memoria la conexión que presenta y la libera sola si esa conexión sale de la sala, cambia de sala, se desconecta o la sala se elimina.
+La pantalla viaja por WebRTC como **una pista de video aparte de la cámara** (segundo `addTrack`/transceptor y renegociación con `webrtc:offer`/`webrtc:answer`, que el servidor reenvía sin cambios). Así, quien presenta puede tener la cámara encendida y los demás ven ambas. El servidor solo coordina **quién presenta**. Desde la versión 0.9 **varias personas pueden presentar a la vez**: el servidor guarda en memoria las presentaciones por sala y por `peerId` (una por conexión, en orden de inicio) y quita solo la de esa conexión cuando se detiene, sale de la sala, cambia de sala, se desconecta o la sala se elimina.
 
 | Evento | Emisor → destinatario | Datos |
 |---|---|---|
-| `screen:start` | Cliente unido → servidor | `{ roomId }`. Conserva micrófono y cámara y marca `screenEnabled: true`. Ack `{ ok: true, data: { roomId, presenting: true, presenter } }`. Repetirlo no cambia nada. |
-| `screen:stop` | Cliente unido → servidor | `{ roomId }`. Ack `{ ok: true, data: { roomId, presenting: false, presenter } }`, donde `presenter` es quien presenta ahora o `null`. Es idempotente y no detiene la presentación de otra persona. |
-| `screen:started` | Servidor → toda la sala, incluido quien presenta | `{ roomId, presenter: { peerId, uid, name, startedAt } }`. Mostrar lo compartido como vista principal y anunciar «<name> está presentando» en la región `aria-live`. |
-| `screen:stopped` | Servidor → toda la sala | `{ roomId, presenter, reason }`. `reason` es `stopped` (lo detuvo desde la aplicación o el navegador) o `left` (salió o perdió la conexión). Volver a la cuadrícula normal y anunciarlo. |
-| `media:states` | Servidor → socket que ingresa | Incluye `presenter` (o `null`) para quien llega durante una presentación. |
+| `screen:start` | Cliente unido → servidor | `{ roomId }`. Conserva micrófono y cámara y marca `screenEnabled: true`. Ack `{ ok: true, data: { roomId, presenting: true, presenter, presenters } }`; `presenter` es la presentación propia. Repetirlo no cambia nada. |
+| `screen:stop` | Cliente unido → servidor | `{ roomId }`. Ack `{ ok: true, data: { roomId, presenting: false, presenter, presenters } }`, donde `presenter` es la primera presentación que sigue en la sala o `null`. Es idempotente y no detiene la presentación de otra persona. |
+| `screen:started` | Servidor → toda la sala, incluido quien presenta | `{ roomId, presenter: { peerId, uid, name, startedAt } }`. Agregar esa presentación a la vista y anunciar «<name> está presentando» en la región `aria-live`. |
+| `screen:stopped` | Servidor → toda la sala | `{ roomId, presenter, reason }`. `reason` es `stopped` (lo detuvo desde la aplicación o el navegador) o `left` (salió o perdió la conexión). Quitar **solo** esa presentación (por `presenter.peerId`) y anunciarlo. |
+| `media:states` | Servidor → socket que ingresa | Incluye `presenters: [{ peerId, uid, name, startedAt }]` (`[]` si nadie presenta) y `presenter` (el primero o `null`, por compatibilidad). La presencia del arreglo indica que la sala admite varias presentaciones. |
 
-Publicar `media:state-changed` con `screenEnabled: true` o `false` equivale a `screen:start` o `screen:stop`, así que el fin desde el botón del navegador (evento `ended` de la pista) puede usar cualquiera de los dos. Cada cambio también se emite como `media:state-changed` con `screenEnabled`.
+Publicar `media:state-changed` con `screenEnabled: true` o `false` equivale a `screen:start` o `screen:stop`, así que el fin desde el botón del navegador (evento `ended` de la pista) puede usar cualquiera de los dos. Cada cambio también se emite como `media:state-changed` con `screenEnabled`; `room:peer-media` lleva `media.screenEnabled` por conexión.
 
-Errores del ack: `SCREEN_BUSY` («<name> ya está presentando. Espera a que termine para compartir tu pantalla.») si otra conexión presenta; en ese caso la sala no cambia. `VALIDATION_ERROR` si falta el ID de sala y `FORBIDDEN` si el socket no está en ella. Cancelar el selector o no tener soporte (celular) se resuelve en el cliente: no se emite nada.
+Errores del ack: `VALIDATION_ERROR` si falta el ID de sala y `FORBIDDEN` si el socket no está en ella. **`SCREEN_BUSY` ya no se emite** (existió en la versión 0.7, cuando solo se admitía un presentador). Cancelar el selector o no tener soporte (celular) se resuelve en el cliente: no se emite nada.
 
 ```ts
 async function presentar() {
   // Si la persona cancela el selector, getDisplayMedia falla y la sala no cambia.
-  const pantalla = await navigator.mediaDevices.getDisplayMedia({ video: true });
+  const pantalla = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   const pista = pantalla.getVideoTracks()[0];
   const ack = await socket.timeout(5000).emitWithAck('screen:start', { roomId });
-  if (!ack.ok) { pista.stop(); return anunciar(ack.error.message); } // SCREEN_BUSY
-  reemplazarVideo(pista);
-  pista.onended = () => { restaurarCamara(); socket.emit('screen:stop', { roomId }); };
+  if (!ack.ok) { pista.stop(); return anunciar(ack.error.message); }
+  agregarPistaDePantalla(pista); // addTrack aparte de la cámara + renegociar
+  pista.onended = () => { quitarPistaDePantalla(); socket.emit('screen:stop', { roomId }); };
 }
-socket.on('screen:started', ({ presenter }) => anunciar(`${presenter.name} está presentando`));
-socket.on('screen:stopped', ({ presenter }) => anunciar(`${presenter.name} dejó de presentar`));
+socket.on('media:states', ({ presenters }) => pintarPresentaciones(presenters));
+socket.on('screen:started', ({ presenter }) => agregarPresentacion(presenter));
+socket.on('screen:stopped', ({ presenter }) => quitarPresentacion(presenter.peerId));
 ```
 
-Orden recomendado (el del ejemplo): abrir primero el selector y emitir `screen:start` solo cuando ya hay pista. Si el ack devuelve `SCREEN_BUSY`, detener la pista y mostrar el mensaje.
+Orden recomendado (el del ejemplo): abrir primero el selector y emitir `screen:start` solo cuando ya hay pista.
 
-Pruebas: `tests/screen-share.test.ts` (inicio y fin para toda la sala, fin por estado de medios, un solo presentador, llegada tardía, liberación al salir, cambiar de sala, desconectarse o eliminar la sala).
+Pruebas: `tests/screen-share.test.ts` (inicio y fin para toda la sala, fin por estado de medios, varias presentaciones a la vez con cámara encendida, quitar solo el `peerId` que se detiene o se desconecta, llegada tardía, liberación al salir, cambiar de sala, desconectarse o eliminar la sala).
 
 ### TS-10 · Estabilidad y registro de conexiones
 

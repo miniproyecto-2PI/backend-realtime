@@ -4,7 +4,7 @@ export interface MediaState {
   screenEnabled?: boolean;
 }
 
-/** US-14: conexión que comparte pantalla en una sala (una a la vez). */
+/** US-14: conexión que comparte pantalla en una sala (puede haber varias a la vez). */
 export interface Presenter {
   peerId: string;
   uid: string;

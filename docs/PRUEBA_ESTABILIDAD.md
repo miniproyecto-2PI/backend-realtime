@@ -54,7 +54,7 @@ Graba la pantalla de una de las personas con el reloj visible. Nombre sugerido: 
 ## 3. Qué hace el servidor para que la llamada no se caiga
 
 - Solo difunde un estado si cambió, así que alternar muchas veces no genera tráfico de más.
-- El estado y la presentación viven en memoria por conexión. Se borran solos al salir, cambiar de sala, desconectarse o eliminar la sala: nunca queda un presentador colgado.
+- El estado y la presentación viven en memoria por conexión. Se borran solos al salir, cambiar de sala, desconectarse o eliminar la sala: nunca queda una presentación colgada.
 - Si se cae el socket, Socket.IO reconecta, el cliente vuelve a la sala y publica su estado; los demás lo ven de nuevo.
 - Cada conexión entre pares que falla queda en los logs (`webrtc:connection-state`) con el tipo de candidato ICE, para saber si faltó TURN.
 - Límite de 6 conexiones por sala (`ROOM_FULL`), para que la malla P2P no sature los celulares.
