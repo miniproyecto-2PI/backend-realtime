@@ -32,10 +32,10 @@ it('US-14: difunde screen:started y screen:stopped a la sala al iniciar y detene
     await emit(ana, 'room:media-state', { roomId, media: { micEnabled: true, cameraEnabled: true } });
 
     const started = await emit(ana, 'screen:start', { roomId });
-    expect(started).toEqual({ ok: true, data: { roomId, presenting: true, presenter: presenterOf(ana, 'Ana') } });
+    expect(started).toEqual({ ok: true, data: { roomId, presenting: true, presenter: presenterOf(ana, 'Ana'), presenters: [presenterOf(ana, 'Ana')] } });
     // La cámara conserva su estado para restaurarla al terminar.
     expect(await emit(ana, 'screen:start', { roomId })).toMatchObject({ ok: true, data: { presenting: true } });
-    expect(await emit(ana, 'screen:stop', { roomId })).toEqual({ ok: true, data: { roomId, presenting: false, presenter: null } });
+    expect(await emit(ana, 'screen:stop', { roomId })).toEqual({ ok: true, data: { roomId, presenting: false, presenter: null, presenters: [] } });
     expect(await emit(ana, 'screen:stop', { roomId })).toMatchObject({ ok: true, data: { presenting: false } });
     await Promise.all([luis, sol].map(client => client.timeout(1000).emitWithAck('ping')));
 
@@ -66,23 +66,48 @@ it('US-14: el estado de medios con screenEnabled equivale a iniciar o detener (b
   }
 });
 
-it('US-14: permite un solo presentador y rechaza al segundo con SCREEN_BUSY sin cambiar la sala', async () => {
-  const { clients: [ana, luis], close } = await room(['Ana', 'Luis']);
-  const changes: unknown[] = [];
-  ana.on('media:state-changed', event => changes.push(event));
+it('US-14: varias personas presentan a la vez y al detener una solo se quita su peerId', async () => {
+  const { clients: [ana, luis, paz], close } = await room(['Ana', 'Luis', 'Paz']);
+  const seen: unknown[] = [];
+  for (const event of ['screen:started', 'screen:stopped']) paz.on(event, body => seen.push([event, body]));
   try {
-    for (const client of [ana, luis]) await emit(client, 'room:join', { roomId });
+    for (const client of [ana, luis, paz]) await emit(client, 'room:join', { roomId });
     await emit(ana, 'screen:start', { roomId });
-    changes.length = 0;
-    const busy = { ok: false, error: { code: 'SCREEN_BUSY', message: 'Ana ya está presentando. Espera a que termine para compartir tu pantalla.' } };
-    expect(await emit(luis, 'screen:start', { roomId })).toMatchObject(busy);
-    expect(await emit(luis, 'room:media-state', { roomId, media: { micEnabled: true, cameraEnabled: false, screenEnabled: true } })).toMatchObject(busy);
-    expect(await emit(luis, 'screen:stop', { roomId })).toMatchObject({ ok: true, data: { presenting: false, presenter: { peerId: ana.id } } });
-    expect(await emit(luis, 'screen:start', { roomId: 'malo' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
-    await ana.timeout(1000).emitWithAck('ping');
-    expect(changes).toEqual([]);
-    await emit(ana, 'screen:stop', { roomId });
-    expect(await emit(luis, 'screen:start', { roomId })).toMatchObject({ ok: true, data: { presenting: true } });
+    const second = await emit(luis, 'screen:start', { roomId });
+    expect(second).toEqual({ ok: true, data: {
+      roomId, presenting: true, presenter: presenterOf(luis, 'Luis'),
+      presenters: [presenterOf(ana, 'Ana'), presenterOf(luis, 'Luis')],
+    } });
+    // Por estado de medios también se suma sin rechazo.
+    expect(await emit(paz, 'room:media-state', { roomId, media: { micEnabled: true, cameraEnabled: false, screenEnabled: true } }))
+      .toMatchObject({ ok: true, data: { updated: true } });
+    // Quien presenta puede prender la cámara sin perder su presentación.
+    expect(await emit(ana, 'media:state-changed', { roomId, media: { micEnabled: false, cameraEnabled: true, screenEnabled: true } }))
+      .toMatchObject({ ok: true, data: { media: { cameraEnabled: true, screenEnabled: true } } });
+
+    expect(await emit(ana, 'screen:stop', { roomId })).toEqual({ ok: true, data: {
+      roomId, presenting: false, presenter: presenterOf(luis, 'Luis'),
+      presenters: [presenterOf(luis, 'Luis'), presenterOf(paz, 'Paz')],
+    } });
+    await paz.timeout(1000).emitWithAck('ping');
+    expect(seen).toEqual([
+      ['screen:started', { roomId, presenter: presenterOf(ana, 'Ana') }],
+      ['screen:started', { roomId, presenter: presenterOf(luis, 'Luis') }],
+      ['screen:started', { roomId, presenter: presenterOf(paz, 'Paz') }],
+      ['screen:stopped', { roomId, presenter: presenterOf(ana, 'Ana'), reason: 'stopped' }],
+    ]);
+
+    // Si un presentador se desconecta, los demás siguen presentando.
+    const left = next(paz, 'screen:stopped');
+    const luisPresenter = presenterOf(luis, 'Luis');
+    luis.disconnect();
+    expect(await left).toEqual({ roomId, presenter: luisPresenter, reason: 'left' });
+    // Quien vuelve a entrar recibe solo a quienes siguen presentando.
+    await emit(ana, 'room:join', { roomId: '23456789' });
+    const back = next(ana, 'media:states');
+    await emit(ana, 'room:join', { roomId });
+    expect(await back).toMatchObject({ presenter: presenterOf(paz, 'Paz'), presenters: [presenterOf(paz, 'Paz')] });
+    expect(await emit(paz, 'screen:start', { roomId: 'malo' })).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
   } finally {
     await close();
   }
@@ -97,6 +122,7 @@ it('US-14: quien llega tarde ve al presentador en media:states', async () => {
     await emit(sol, 'room:join', { roomId });
     expect(await snapshot).toMatchObject({
       presenter: presenterOf(ana, 'Ana'),
+      presenters: [presenterOf(ana, 'Ana')],
       states: [{ peerId: ana.id, media: { screenEnabled: true } }, { peerId: sol.id }],
     });
   } finally {
@@ -140,7 +166,7 @@ it('US-14: al eliminar la sala no queda un presentador colgado', async () => {
     await deleted;
     const snapshot = next(luis, 'media:states');
     await emit(luis, 'room:join', { roomId });
-    expect(await snapshot).toMatchObject({ presenter: null });
+    expect(await snapshot).toMatchObject({ presenter: null, presenters: [] });
   } finally {
     await close();
   }

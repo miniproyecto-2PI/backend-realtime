@@ -23,7 +23,7 @@ it('US-13: quien llega tarde recibe el estado mixto de cada participante con med
       { peerId: luis.id, uid: 'Luis', media: { micEnabled: true, cameraEnabled: false } },
       { peerId: paz.id, uid: 'Paz', media: { micEnabled: false, cameraEnabled: false } },
       { peerId: sol.id, uid: 'Sol', media: { micEnabled: false, cameraEnabled: false } },
-    ], presenter: null });
+    ], presenter: null, presenters: [] });
   } finally {
     clients.forEach(client => client.disconnect());
     await server.close();

@@ -61,14 +61,21 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     }
     return users;
   }
-  // US-14: un solo presentador por sala, identificado por la conexión que comparte.
-  const presenters = new Map<string, Presenter>();
-  // Se libera con cualquier salida del canal: room:leave, cambio de sala, desconexión o sala eliminada.
+  // US-14: varios presentadores por sala, uno por conexión (peerId), en orden de inicio.
+  const presenters = new Map<string, Map<string, Presenter>>();
+  const presentersOf = (channel: string): Presenter[] => [...(presenters.get(channel)?.values() ?? [])];
+  function removePresenter(channel: string, peerId: string): Presenter | undefined {
+    const room = presenters.get(channel);
+    const presenter = room?.get(peerId);
+    if (!room || !presenter) return;
+    room.delete(peerId);
+    if (!room.size) presenters.delete(channel);
+    return presenter;
+  }
+  // Se quita solo a esa conexión con cualquier salida del canal: room:leave, cambio de sala, desconexión o sala eliminada.
   namespace.adapter.on('leave-room', (channel: string, socketId: string) => {
-    const presenter = presenters.get(channel);
-    if (presenter?.peerId !== socketId) return;
-    presenters.delete(channel);
-    namespace.to(channel).emit('screen:stopped', { roomId: channel.slice(5), presenter, reason: 'left' });
+    const presenter = removePresenter(channel, socketId);
+    if (presenter) namespace.to(channel).emit('screen:stopped', { roomId: channel.slice(5), presenter, reason: 'left' });
   });
   io.of('/').adapter.on('delete-room', (id: string) => {
     observers.get(id)?.();
@@ -181,7 +188,9 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       });
       socket.emit('room:peers', { roomId: id, peers });
       // US-13: estado real de cada conexión para quien llega tarde, antes de la presencia.
-      socket.emit('media:states', { roomId: id, states: peers, presenter: presenters.get(channel) ?? null });
+      // `presenter` (el primero) se conserva para clientes anteriores; `presenters` habilita el modo múltiple.
+      const presenting = presentersOf(channel);
+      socket.emit('media:states', { roomId: id, states: peers, presenter: presenting[0] ?? null, presenters: presenting });
       if (!alreadyJoined) socket.to(channel).emit('room:peer-joined', { roomId: id, peer: { peerId: socket.id, uid, media: peerMedia(socket) } });
       const people = participants(channel);
       socket.emit('room:participants', { roomId: id, participants: [...people.values()] });
@@ -217,10 +226,6 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       if (!roomId || !media) return reply?.(createSocketError('VALIDATION_ERROR', 'Estado de medios inválido.'));
       const channel = 'room:' + roomId;
       if (!socket.rooms.has(channel)) return reply?.(createSocketError('FORBIDDEN', 'Únete primero a la sala.'));
-      const presenter = presenters.get(channel);
-      if (media.screenEnabled && presenter && presenter.peerId !== socket.id) {
-        return reply?.(createSocketError('SCREEN_BUSY', `${presenter.name} ya está presentando. Espera a que termine para compartir tu pantalla.`));
-      }
       const changed = !sameMedia(media, peerMedia(socket));
       if (changed) {
         socket.data.media = media;
@@ -228,16 +233,19 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         namespace.to(channel).emit('media:state-changed', { roomId, peerId: socket.id, uid, media });
         namespace.to(channel).emit('room:participant-updated', { roomId, participant: participants(channel).get(uid) });
       }
-      if (media.screenEnabled && !presenter) {
+      const room = presenters.get(channel) ?? new Map<string, Presenter>();
+      if (media.screenEnabled && !room.has(socket.id)) {
         const name = (socket.data.participant as Participant | undefined)?.name ?? 'Participante';
         const started: Presenter = { peerId: socket.id, uid, name, startedAt: new Date().toISOString() };
-        presenters.set(channel, started);
+        presenters.set(channel, room.set(socket.id, started));
         namespace.to(channel).emit('screen:started', { roomId, presenter: started });
-        console.log(`[Socket.IO] uid=${uid} (${socket.id}) empezó a presentar en la sala: ${roomId}`);
-      } else if (!media.screenEnabled && presenter?.peerId === socket.id) {
-        presenters.delete(channel);
-        namespace.to(channel).emit('screen:stopped', { roomId, presenter, reason: 'stopped' });
-        console.log(`[Socket.IO] uid=${uid} (${socket.id}) dejó de presentar en la sala: ${roomId}`);
+        console.log(`[Socket.IO] uid=${uid} (${socket.id}) empezó a presentar en la sala: ${roomId} (${room.size} presentando)`);
+      } else if (!media.screenEnabled) {
+        const presenter = removePresenter(channel, socket.id);
+        if (presenter) {
+          namespace.to(channel).emit('screen:stopped', { roomId, presenter, reason: 'stopped' });
+          console.log(`[Socket.IO] uid=${uid} (${socket.id}) dejó de presentar en la sala: ${roomId}`);
+        }
       }
       reply?.(createSocketSuccess({ updated: changed, media }));
     };
@@ -251,8 +259,10 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         if (!roomId) return reply?.(createSocketError('VALIDATION_ERROR', 'ID de sala inválido.'));
         updateMedia({ roomId, media: { ...peerMedia(socket), screenEnabled } }, response => {
           if (!response.ok) return reply?.(response);
-          const presenter = presenters.get('room:' + roomId) ?? null;
-          reply?.(createSocketSuccess({ roomId, presenting: presenter?.peerId === socket.id, presenter }));
+          const presenting = presentersOf('room:' + roomId);
+          const own = presenting.find(item => item.peerId === socket.id);
+          // `presenter` es la presentación propia o, si no presenta, la primera de la sala (compatibilidad).
+          reply?.(createSocketSuccess({ roomId, presenting: Boolean(own), presenter: own ?? presenting[0] ?? null, presenters: presenting }));
         });
       });
     }
