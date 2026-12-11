@@ -45,7 +45,7 @@ export const swaggerSpec = {
   openapi: '3.0.3',
   info: {
     title: 'Salón de Estudio Colaborativo - Backend Realtime',
-    version: '1.4.1',
+    version: '1.5.0',
     description: `
 Servidor de **tiempo real** del MiniProyecto 2 (Node.js + TypeScript + Socket.IO): chat, presencia de sala y señalización WebRTC.
 
@@ -68,11 +68,12 @@ Sin token, o con un token inválido o vencido, la conexión se rechaza y el clie
 | Evento | Emite | Datos | Ack |
 |---|---|---|---|
 | \`ping\` | cliente | — | \`{ ok: true, data: { serverTime, uid } }\`; sin ack, el servidor responde el mismo cuerpo con el evento \`pong\` |
-| \`room:join\` (alias \`join-room\`) | cliente | \`roomId: string\` o \`{ roomId }\` | \`{ ok: true, data: { roomId, joined } }\` o \`VALIDATION_ERROR\`, \`ROOM_NOT_FOUND\`, \`ROOM_FULL\`, \`DATABASE_ERROR\` o \`JOIN_CANCELLED\` (otro ingreso reemplazó a este) |
+| \`room:join\` (alias \`join-room\`) | cliente | \`roomId: string\` o \`{ roomId, previousPeerId? }\` | \`{ ok: true, data: { roomId, joined } }\` o \`VALIDATION_ERROR\`, \`ROOM_NOT_FOUND\`, \`ROOM_FULL\`, \`DATABASE_ERROR\` o \`JOIN_CANCELLED\` (otro ingreso reemplazó a este) |
 | \`room:updated\`, \`room:deleted\`, \`room:error\` | servidor | \`{ roomId, name }\`, \`{ roomId }\`, \`{ roomId, code }\` | — |
 | \`chat:send\` | cliente unido | \`{ roomId, text, clientMessageId? }\` | \`{ ok: true, data: { id } }\`, \`VALIDATION_ERROR\`, \`FORBIDDEN\` o \`DATABASE_ERROR\` |
 | \`chat:message\` | servidor | \`{ id, roomId, text, author: { uid, name, avatar }, createdAt }\` | — |
 | \`room:peers\`, \`room:peer-joined\`, \`room:peer-left\` | servidor | \`{ roomId, peers }\`, \`{ roomId, peer }\`, \`{ roomId, peerId }\` | — |
+| \`room:peer-replaced\` | servidor | \`{ roomId, previousPeerId, peer: { peerId, uid, media } }\`: la misma persona volvió tras una caída de red; conservar su RTCPeerConnection y cambiar solo el peerId | — |
 | \`webrtc:config\` | cliente | \`{ roomId }\` | \`{ iceServers }\`, para miembros de sala |
 | \`webrtc:offer\`, \`webrtc:answer\` | ambos | \`{ roomId, to, description }\` → \`{ roomId, from, description }\` | \`{ delivered: true }\` o error |
 | \`webrtc:ice-candidate\` | ambos | \`{ roomId, to, candidate }\` → \`{ roomId, from, candidate }\` | \`{ delivered: true }\` o error |
@@ -93,7 +94,7 @@ Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 
 **US-14:** \`screen:start\` y \`screen:stop\` reciben \`{ roomId }\`. Varias personas pueden presentar a la vez (una presentación por conexión). El servidor avisa a todos con \`screen:started\` \`{ roomId, presenter: { peerId, uid, name, startedAt } }\` y \`screen:stopped\` \`{ roomId, presenter, reason: 'stopped' | 'left' }\`; al detener o salir solo se quita ese \`peerId\`. Quien llega tarde recibe \`presenters\` (lista, vacía si nadie presenta) y \`presenter\` (el primero, por compatibilidad) en \`media:states\`.
 
-**TS-10:** \`webrtc:connection-state\` \`{ roomId, peerId, state, candidateType?, restarts? }\` deja en los logs cada conexión entre pares fallida, interrumpida o establecida (máximo 30 reportes por minuto por socket). \`/health\` informa salas activas y presentaciones en curso.
+**TS-10:** \`webrtc:connection-state\` \`{ roomId, peerId, state, candidateType?, restarts? }\` deja en los logs cada conexión entre pares fallida, interrumpida o establecida (máximo 30 reportes por minuto por socket). \`/health\` informa salas activas y presentaciones en curso. Si un socket se cae por la red, el servidor espera **20 s** antes de anunciar su salida; si vuelve con \`previousPeerId\` en \`room:join\`, recibe \`room:peers\` con \`resumedFrom\` y los demás \`room:peer-replaced\`, así la llamada no se corta.
 
 **US-12:** \`room:leave\` recibe \`{ roomId }\` y confirma \`{ roomId, left }\`. Al salir o cerrar la conexión se emite \`room:peer-left\`; si no quedan pestañas del usuario, también \`room:user-left\` con su nombre.
 

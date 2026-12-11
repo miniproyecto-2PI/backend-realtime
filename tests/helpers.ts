@@ -37,8 +37,8 @@ export interface TestServer extends RealtimeServer {
 const testEntry: LookupEntry = async (id, user) => id === 'ZZZZZZZZ' ? null :
   { uid: user.uid, name: user.name ?? 'Participante', avatar: user.picture };
 
-export async function startTestServer(verifier: TokenVerifier = new FakeTokenVerifier(), watchRoom: WatchRoom = () => () => {}, persist?: typeof saveMessage): Promise<TestServer> {
-  const server = createRealtimeServer({ tokenVerifier: verifier, watchRoom, lookupEntry: testEntry, saveMessage: persist });
+export async function startTestServer(verifier: TokenVerifier = new FakeTokenVerifier(), watchRoom: WatchRoom = () => () => {}, persist?: typeof saveMessage, resumeGraceMs?: number): Promise<TestServer> {
+  const server = createRealtimeServer({ tokenVerifier: verifier, watchRoom, lookupEntry: testEntry, saveMessage: persist, resumeGraceMs });
   await new Promise<void>((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve));
   const { port } = server.httpServer.address() as AddressInfo;
 

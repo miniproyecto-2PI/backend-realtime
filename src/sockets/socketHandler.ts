@@ -9,6 +9,15 @@ import { createReportLimiter, parseConnectionReport } from './diagnostics';
 import { parseRoomId, parseRoomPayload, parseSignal, signalEvents } from './signaling';
 import { combineMedia, MEDIA_OFF, MediaState, parseMediaState, Presenter, sameMedia } from './mediaState';
 
+/**
+ * TS-10: tiempo que se guarda la conexión de quien perdió el socket por la red antes de
+ * anunciar su salida. Si vuelve antes con `previousPeerId`, los demás conservan su
+ * RTCPeerConnection y solo cambian el peerId (`room:peer-replaced`): el audio no se corta.
+ */
+export const RESUME_GRACE_MS = 20_000;
+// Caídas de red. Salir de la sala, cerrar la pestaña o desconectar a propósito anuncian la salida al instante.
+const GRACE_REASONS = new Set(['transport close', 'transport error', 'ping timeout', 'forced close']);
+
 // Catálogo de eventos: docs/EVENTOS_TIEMPO_REAL.md
 
 let ioInstance: SocketIOServer | null = null;
@@ -35,7 +44,7 @@ export function createSocketSuccess<T>(data: T): SocketAckResponse<T> {
  * Registra los eventos. Toda conexión que llega aquí ya pasó por el middleware de
  * autenticación del handshake: socket.data.user siempre existe.
  */
-export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watchRoom, lookup: LookupEntry = lookupEntry, persist = saveMessage): void {
+export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watchRoom, lookup: LookupEntry = lookupEntry, persist = saveMessage, graceMs = RESUME_GRACE_MS): void {
   ioInstance = io;
   const iceConfig = createIceConfig(process.env);
   const ice = describeIce(process.env);
@@ -72,10 +81,67 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     if (!room.size) presenters.delete(channel);
     return presenter;
   }
+  // TS-10: conexiones caídas por la red que aún pueden volver (una por peerId; un socket está en una sola sala).
+  interface Departure {
+    uid: string;
+    channel: string;
+    participant: Participant;
+    media: MediaState;
+    presenter?: Presenter;
+    timer?: NodeJS.Timeout;
+  }
+  const departures = new Map<string, Departure>();
+  const departingIn = (channel: string, uid: string) =>
+    [...departures.values()].some(item => item.channel === channel && item.uid === uid);
+  // Anuncia la salida de una conexión: cierre de su RTCPeerConnection y, si era la última del usuario, su salida.
+  function announceExit(channel: string, peerId: string, uid: string, participant: Participant, media: MediaState) {
+    const roomId = channel.slice(5);
+    namespace.except(peerId).to(channel).emit('room:peer-left', { roomId, peerId });
+    const remaining = participants(channel, peerId).get(uid);
+    if (remaining) {
+      namespace.except(peerId).to(channel).emit('room:participant-updated', { roomId, participant: remaining });
+    } else if (!departingIn(channel, uid)) {
+      namespace.except(peerId).to(channel).emit('room:user-left', { roomId, participant: { ...participant, media } });
+    }
+  }
+  function holdDeparture(peer: Socket, channel: string, wait: boolean) {
+    const participant: Participant | undefined = peer.data.participant;
+    if (!participant) return;
+    const uid = (peer.data as SocketData).user.uid;
+    const departure: Departure = { uid, channel, participant, media: peerMedia(peer) };
+    departures.set(peer.id, departure);
+    if (!wait) return;
+    departure.timer = setTimeout(() => {
+      if (departures.get(peer.id) !== departure) return;
+      departures.delete(peer.id);
+      const roomId = channel.slice(5);
+      console.log(`[Socket.IO] uid=${uid} (${peer.id}) no volvió a tiempo: se anuncia su salida de la sala ${roomId}`);
+      if (departure.presenter) namespace.to(channel).emit('screen:stopped', { roomId, presenter: departure.presenter, reason: 'left' });
+      announceExit(channel, peer.id, uid, participant, departure.media);
+    }, graceMs);
+    departure.timer.unref?.();
+  }
+  /** Recupera la conexión anterior del mismo usuario en la misma sala, si sigue en espera o sigue abierta. */
+  function takeDeparture(previousPeerId: string, uid: string, channel: string): Departure | undefined {
+    const stale = namespace.sockets.get(previousPeerId);
+    if (stale && (stale.data as SocketData).user.uid === uid && stale.rooms.has(channel)) {
+      // El servidor aún no notó la caída (conexión medio abierta): se reemplaza sin anunciar salida.
+      holdDeparture(stale, channel, false);
+      stale.disconnect(true);
+    }
+    const departure = departures.get(previousPeerId);
+    if (!departure || departure.uid !== uid || departure.channel !== channel) return;
+    clearTimeout(departure.timer);
+    departures.delete(previousPeerId);
+    return departure;
+  }
   // Se quita solo a esa conexión con cualquier salida del canal: room:leave, cambio de sala, desconexión o sala eliminada.
   namespace.adapter.on('leave-room', (channel: string, socketId: string) => {
     const presenter = removePresenter(channel, socketId);
-    if (presenter) namespace.to(channel).emit('screen:stopped', { roomId: channel.slice(5), presenter, reason: 'left' });
+    const departure = departures.get(socketId);
+    // Si la conexión puede volver, la presentación se guarda en silencio hasta saber si vuelve.
+    if (presenter && departure?.channel === channel) departure.presenter = presenter;
+    else if (presenter) namespace.to(channel).emit('screen:stopped', { roomId: channel.slice(5), presenter, reason: 'left' });
   });
   io.of('/').adapter.on('delete-room', (id: string) => {
     observers.get(id)?.();
@@ -101,19 +167,15 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     let attempt = 0;
     let joiningRoom: string | undefined;
     function announceDeparture(channel: string) {
-      socket.to(channel).emit('room:peer-left', { roomId: channel.slice(5), peerId: socket.id });
-      const roomId = channel.slice(5);
-      const remaining = participants(channel, socket.id).get(uid);
-      if (remaining) {
-        socket.to(channel).emit('room:participant-updated', { roomId, participant: remaining });
-      } else {
-        socket.to(channel).emit('room:user-left', { roomId, participant: { ...socket.data.participant, media: peerMedia(socket) } });
-      }
+      announceExit(channel, socket.id, uid, socket.data.participant, peerMedia(socket));
     }
     const join = async (payload: unknown, ack?: (response: SocketAckResponse) => void) => {
       const sequence = ++attempt;
       const callback = typeof ack === 'function' ? ack : undefined;
       const roomId = payload && typeof payload === 'object' && 'roomId' in payload ? payload.roomId : payload;
+      const resumeFrom = payload && typeof payload === 'object' && 'previousPeerId' in payload ? payload.previousPeerId : undefined;
+      const previousPeerId = typeof resumeFrom === 'string' && /^[\w-]{1,128}$/.test(resumeFrom) && resumeFrom !== socket.id
+        ? resumeFrom : undefined;
       const id = parseRoomId(roomId);
       joiningRoom = id;
       if (!id) {
@@ -178,24 +240,34 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
           socket.leave(current);
         }
       }
-      const alreadyPresent = participants(channel).has(uid);
+      const alreadyPresent = participants(channel).has(uid) || departingIn(channel, uid);
+      const resumed = !alreadyJoined && previousPeerId ? takeDeparture(previousPeerId, uid, channel) : undefined;
       socket.data.participant = person;
-      if (!alreadyJoined) socket.data.media = MEDIA_OFF;
+      if (!alreadyJoined) socket.data.media = resumed?.media ?? MEDIA_OFF;
       socket.join(channel);
+      if (resumed?.presenter) {
+        const room = presenters.get(channel) ?? new Map<string, Presenter>();
+        presenters.set(channel, room.set(socket.id, { ...resumed.presenter, peerId: socket.id }));
+      }
       const peers = [...(namespace.adapter.rooms.get(channel) ?? [])].flatMap(peerId => {
         const peer = namespace.sockets.get(peerId);
         return peer ? [{ peerId, uid: (peer.data as SocketData).user.uid, media: peerMedia(peer) }] : [];
       });
-      socket.emit('room:peers', { roomId: id, peers });
+      // `resumedFrom`: los demás conservan la conexión con el peerId anterior; el cliente no la cierra.
+      socket.emit('room:peers', { roomId: id, peers, ...(resumed ? { resumedFrom: previousPeerId } : {}) });
       // US-13: estado real de cada conexión para quien llega tarde, antes de la presencia.
       // `presenter` (el primero) se conserva para clientes anteriores; `presenters` habilita el modo múltiple.
       const presenting = presentersOf(channel);
       socket.emit('media:states', { roomId: id, states: peers, presenter: presenting[0] ?? null, presenters: presenting });
-      if (!alreadyJoined) socket.to(channel).emit('room:peer-joined', { roomId: id, peer: { peerId: socket.id, uid, media: peerMedia(socket) } });
+      const peer = { peerId: socket.id, uid, media: peerMedia(socket) };
+      if (resumed) socket.to(channel).emit('room:peer-replaced', { roomId: id, previousPeerId, peer });
+      else if (!alreadyJoined) socket.to(channel).emit('room:peer-joined', { roomId: id, peer });
       const people = participants(channel);
       socket.emit('room:participants', { roomId: id, participants: [...people.values()] });
       if (!alreadyPresent) socket.to(channel).emit('room:user-joined', { roomId: id, participant: people.get(uid) });
-      console.log(`[Socket.IO] uid=${uid} (${socket.id}) se unió a la sala: ${id}`);
+      console.log(resumed
+        ? `[Socket.IO] uid=${uid} (${socket.id}) volvió a la sala ${id} y reemplaza a ${previousPeerId}`
+        : `[Socket.IO] uid=${uid} (${socket.id}) se unió a la sala: ${id}`);
       callback?.(createSocketSuccess({ roomId: id, joined: true }));
     };
     socket.on('room:join', join);
@@ -308,7 +380,7 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     const requestedRoom: unknown = socket.handshake.auth.roomId;
     if (requestedRoom !== undefined) {
       const roomId = typeof requestedRoom === 'string' ? requestedRoom.trim() : '';
-      void join(roomId, ({ error }) => {
+      void join({ roomId, previousPeerId: socket.handshake.auth.previousPeerId }, ({ error }) => {
         if (!error || !socket.connected || error.code === 'JOIN_CANCELLED') return;
         if (error.code === 'ROOM_NOT_FOUND') {
           socket.emit('room:deleted', { roomId });
@@ -347,9 +419,13 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
           : createSocketError('DATABASE_ERROR', 'No se pudo guardar el mensaje. Reintenta.'));
       }
     });
-    socket.on('disconnecting', () => {
+    socket.on('disconnecting', (reason) => {
       for (const channel of socket.rooms) {
-        if (channel.startsWith('room:')) announceDeparture(channel);
+        if (!channel.startsWith('room:') || departures.has(socket.id)) continue;
+        if (graceMs > 0 && GRACE_REASONS.has(reason)) {
+          holdDeparture(socket, channel, true);
+          console.log(`[Socket.IO] uid=${uid} (${socket.id}) perdió la conexión; se espera ${Math.round(graceMs / 1000)} s a que vuelva a la sala ${channel.slice(5)}`);
+        } else announceDeparture(channel);
       }
     });
 
