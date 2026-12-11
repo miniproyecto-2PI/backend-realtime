@@ -107,7 +107,7 @@ Pruebas: `tests/media-states.test.ts` (llegada tardía con estados mixtos, difus
 
 ### US-14 · Compartir pantalla
 
-La pantalla viaja por WebRTC como **una pista de video aparte de la cámara** (segundo `addTrack`/transceptor y renegociación con `webrtc:offer`/`webrtc:answer`, que el servidor reenvía sin cambios). Así, quien presenta puede tener la cámara encendida y los demás ven ambas. El servidor solo coordina **quién presenta**. Desde la versión 0.9 **varias personas pueden presentar a la vez**: el servidor guarda en memoria las presentaciones por sala y por `peerId` (una por conexión, en orden de inicio) y quita solo la de esa conexión cuando se detiene, sale de la sala, cambia de sala, se desconecta o la sala se elimina.
+La pantalla viaja por WebRTC como **una pista de video aparte de la cámara**. Al crear cada conexión entre pares, quien inicia reserva tres transceptores fijos (audio, cámara y pantalla); al presentar, el navegador pone la pantalla en su transceptor con `replaceTrack`, **sin renegociar**, y al terminar lo deja vacío. Por eso empezar o dejar de presentar no corta la llamada. El servidor reenvía `webrtc:offer`/`webrtc:answer` sin cambios, como siempre. Así, quien presenta puede tener la cámara encendida y los demás ven ambas. El servidor solo coordina **quién presenta**. Desde la versión 0.9 **varias personas pueden presentar a la vez**: el servidor guarda en memoria las presentaciones por sala y por `peerId` (una por conexión, en orden de inicio) y quita solo la de esa conexión cuando se detiene, sale de la sala, cambia de sala, se desconecta o la sala se elimina.
 
 | Evento | Emisor → destinatario | Datos |
 |---|---|---|
@@ -128,8 +128,8 @@ async function presentar() {
   const pista = pantalla.getVideoTracks()[0];
   const ack = await socket.timeout(5000).emitWithAck('screen:start', { roomId });
   if (!ack.ok) { pista.stop(); return anunciar(ack.error.message); }
-  agregarPistaDePantalla(pista); // addTrack aparte de la cámara + renegociar
-  pista.onended = () => { quitarPistaDePantalla(); socket.emit('screen:stop', { roomId }); };
+  await transceptorPantalla.sender.replaceTrack(pista); // canal propio, sin renegociar
+  pista.onended = () => { transceptorPantalla.sender.replaceTrack(null); socket.emit('screen:stop', { roomId }); };
 }
 socket.on('media:states', ({ presenters }) => pintarPresentaciones(presenters));
 socket.on('screen:started', ({ presenter }) => agregarPresentacion(presenter));

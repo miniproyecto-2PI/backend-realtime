@@ -43,8 +43,8 @@ Participantes: 4 personas en **al menos 3 dispositivos distintos** (por ejemplo,
 | 0–1 | Entran los 4 a la misma sala. | Todos se ven y se escuchan. |
 | 1–3 | Cada persona silencia y reactiva el micrófono 3 veces, luego la cámara 3 veces. | Los demás ven el ícono tachado al instante; la llamada no se corta. |
 | 3–4 | La persona 4 sale y vuelve a entrar mientras la 1 tiene el micrófono silenciado. | Al volver, la 4 ve el micrófono de la 1 tachado desde el primer momento (llegada tardía). |
-| 4–8 | La pantalla pasa por los 4 (1 min cada uno). Una vez se detiene desde la aplicación y otra desde el botón del navegador. | Todos ven la pantalla como vista principal y vuelve la cámara al terminar. |
-| 8–9 | Alguien intenta presentar mientras otro presenta. | Aparece «… ya está presentando» y la sala no cambia. |
+| 4–8 | La pantalla pasa por los 4 (1 min cada uno). Una vez se detiene desde la aplicación y otra desde el botón del navegador. | Todos ven la pantalla y, si quien presenta tiene la cámara encendida, también su cámara. |
+| 8–9 | Dos personas presentan al mismo tiempo; luego una de ellas deja de presentar. | Todos ven las dos pantallas; al terminar una, la otra sigue visible. |
 | 9–10 | Quien presenta cierra la pestaña. | La presentación termina sola para los demás. |
 
 Durante la sesión, una persona deja abierto `https://<realtime>.onrender.com/health` y lo recarga: `activeSockets`, `activeRooms` y `presenting` deben cuadrar con lo que pasa en la sala. Al final, revisa los logs de Render del servicio realtime y busca líneas `[WebRTC] Conexión fallida` o `Conexión interrumpida`. Si aparece alguna, abre un issue con la hora, la sala y los dispositivos.
