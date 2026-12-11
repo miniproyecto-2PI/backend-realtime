@@ -112,14 +112,33 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
     departures.set(peer.id, departure);
     if (!wait) return;
     departure.timer = setTimeout(() => {
-      if (departures.get(peer.id) !== departure) return;
-      departures.delete(peer.id);
-      const roomId = channel.slice(5);
-      console.log(`[Socket.IO] uid=${uid} (${peer.id}) no volvió a tiempo: se anuncia su salida de la sala ${roomId}`);
-      if (departure.presenter) namespace.to(channel).emit('screen:stopped', { roomId, presenter: departure.presenter, reason: 'left' });
-      announceExit(channel, peer.id, uid, participant, departure.media);
+      console.log(`[Socket.IO] uid=${uid} (${peer.id}) no volvió a tiempo: se anuncia su salida de la sala ${channel.slice(5)}`);
+      releaseDeparture(peer.id, departure);
     }, graceMs);
     departure.timer.unref?.();
+  }
+  /** Deja de esperar a una conexión caída y anuncia su salida (y el fin de su presentación). */
+  function releaseDeparture(peerId: string, departure: Departure) {
+    if (departures.get(peerId) !== departure) return;
+    clearTimeout(departure.timer);
+    departures.delete(peerId);
+    const { channel, uid, participant, media, presenter } = departure;
+    const roomId = channel.slice(5);
+    if (presenter) namespace.to(channel).emit('screen:stopped', { roomId, presenter, reason: 'left' });
+    announceExit(channel, peerId, uid, participant, media);
+  }
+  /**
+   * Quien entra con un socket nuevo sin reanudar viene de otra página (recarga o pestaña nueva):
+   * sus conexiones caídas en esa sala ya no van a volver. Se anuncian ya, para que nadie siga
+   * reproduciendo una conexión muerta durante la espera.
+   */
+  function releaseStale(channel: string, uid: string) {
+    for (const [peerId, departure] of [...departures]) {
+      if (departure.channel === channel && departure.uid === uid) {
+        console.log(`[Socket.IO] uid=${uid} (${peerId}) entró de nuevo desde otra página: se anuncia la salida de la conexión anterior en la sala ${channel.slice(5)}`);
+        releaseDeparture(peerId, departure);
+      }
+    }
   }
   /** Recupera la conexión anterior del mismo usuario en la misma sala, si sigue en espera o sigue abierta. */
   function takeDeparture(previousPeerId: string, uid: string, channel: string): Departure | undefined {
@@ -261,7 +280,10 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
       socket.emit('media:states', { roomId: id, states: peers, presenter: presenting[0] ?? null, presenters: presenting });
       const peer = { peerId: socket.id, uid, media: peerMedia(socket) };
       if (resumed) socket.to(channel).emit('room:peer-replaced', { roomId: id, previousPeerId, peer });
-      else if (!alreadyJoined) socket.to(channel).emit('room:peer-joined', { roomId: id, peer });
+      else if (!alreadyJoined) {
+        releaseStale(channel, uid);
+        socket.to(channel).emit('room:peer-joined', { roomId: id, peer });
+      }
       const people = participants(channel);
       socket.emit('room:participants', { roomId: id, participants: [...people.values()] });
       if (!alreadyPresent) socket.to(channel).emit('room:user-joined', { roomId: id, participant: people.get(uid) });

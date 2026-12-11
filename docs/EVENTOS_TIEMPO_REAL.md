@@ -12,6 +12,7 @@
 | 0.8 | 2026-12-04 | Sprint 5 | Registro de conexiones entre pares: `webrtc:connection-state` (TS-10) |
 | 0.9 | 2026-12-10 | Sprint 5 | Varios presentadores por sala: `presenters` en `media:states` y en el ack de `screen:start`/`screen:stop`; se retira `SCREEN_BUSY` (US-14) |
 | 1.0 | 2026-12-11 | Sprint 5 | Reconexión sin cortar la llamada: espera de 20 s antes de anunciar la salida por caída de red, `previousPeerId` en `room:join`, `resumedFrom` en `room:peers` y evento `room:peer-replaced` (TS-10) |
+| 1.0.1 | 2026-12-11 | Sprint 5 | Si la misma persona entra de nuevo sin `previousPeerId` (recarga), la salida de su conexión en espera se anuncia al instante (TS-10) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -164,6 +165,6 @@ Recuperación: si una conexión pasa a `failed`, el cliente que inició la ofert
 1. Si el socket se cae por la red (`transport close`, `transport error`, `ping timeout`), el servidor **espera 20 s** antes de emitir `room:peer-left`/`room:user-left`. Mientras tanto guarda su estado de medios y su presentación. Salir de la sala (`room:leave`), cerrar la pestaña o desconectar a propósito se anuncia al instante, como antes.
 2. El cliente no cierra sus conexiones entre pares al perder el socket. Al reconectar envía `room:join` con `{ roomId, previousPeerId }` (su `socket.id` anterior).
 3. Si llega a tiempo, el servidor responde `room:peers` con `resumedFrom: previousPeerId`, conserva su estado y su presentación con el peerId nuevo, y avisa a los demás `room:peer-replaced`. Nadie renegocia. Si la conexión anterior seguía medio abierta, el servidor la cierra sin anunciar salida.
-4. Si no llega a tiempo (o llega sin `previousPeerId`), entra como conexión nueva (`room:peer-joined`), y a los 20 s se anuncia la salida de la anterior (`room:peer-left`, `screen:stopped` con `reason: 'left'` y `room:participant-updated` o `room:user-left`). Sin `resumedFrom`, el cliente cierra sus conexiones anteriores y negocia de nuevo.
+4. Si no llega a tiempo, a los 20 s se anuncia su salida (`room:peer-left`, `screen:stopped` con `reason: 'left'` y `room:participant-updated` o `room:user-left`). Si la misma persona entra **sin** `previousPeerId` (recargó la página o abrió otra pestaña; Firefox a veces no alcanza a enviar `room:leave` al recargar), sus conexiones en espera en esa sala ya no van a volver: su salida se anuncia **al instante** y entra como conexión nueva (`room:peer-joined`). Así nadie sigue reproduciendo una conexión muerta. Sin `resumedFrom`, el cliente cierra sus conexiones anteriores y negocia de nuevo.
 
 Solo se acepta `previousPeerId` del mismo usuario y la misma sala. Pruebas: `tests/reconnect.test.ts`. Protocolo de prueba de 10 minutos y script `npm run soak`: [PRUEBA_ESTABILIDAD.md](PRUEBA_ESTABILIDAD.md).
