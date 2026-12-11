@@ -13,6 +13,8 @@ const ERROR_CODES = [
   'NOT_FOUND',
   'ROOM_NOT_FOUND',
   'ROOM_FULL',
+  'JOIN_CANCELLED',
+  'DATABASE_ERROR',
   'SERVICE_UNAVAILABLE',
   'INTERNAL',
 ];
@@ -43,7 +45,7 @@ export const swaggerSpec = {
   openapi: '3.0.3',
   info: {
     title: 'Salón de Estudio Colaborativo - Backend Realtime',
-    version: '1.4.0',
+    version: '1.4.1',
     description: `
 Servidor de **tiempo real** del MiniProyecto 2 (Node.js + TypeScript + Socket.IO): chat, presencia de sala y señalización WebRTC.
 
@@ -65,8 +67,11 @@ Sin token, o con un token inválido o vencido, la conexión se rechaza y el clie
 ### Eventos disponibles
 | Evento | Emite | Datos | Ack |
 |---|---|---|---|
-| \`ping\` | cliente | — | \`{ ok: true, data: { serverTime, uid } }\` |
-| \`room:join\` (alias \`join-room\`) | cliente | \`roomId: string\` | \`{ ok: true, data: { roomId, joined } }\` o error de validación, sala inexistente o base de datos |
+| \`ping\` | cliente | — | \`{ ok: true, data: { serverTime, uid } }\`; sin ack, el servidor responde el mismo cuerpo con el evento \`pong\` |
+| \`room:join\` (alias \`join-room\`) | cliente | \`roomId: string\` o \`{ roomId }\` | \`{ ok: true, data: { roomId, joined } }\` o \`VALIDATION_ERROR\`, \`ROOM_NOT_FOUND\`, \`ROOM_FULL\`, \`DATABASE_ERROR\` o \`JOIN_CANCELLED\` (otro ingreso reemplazó a este) |
+| \`room:updated\`, \`room:deleted\`, \`room:error\` | servidor | \`{ roomId, name }\`, \`{ roomId }\`, \`{ roomId, code }\` | — |
+| \`chat:send\` | cliente unido | \`{ roomId, text, clientMessageId? }\` | \`{ ok: true, data: { id } }\`, \`VALIDATION_ERROR\`, \`FORBIDDEN\` o \`DATABASE_ERROR\` |
+| \`chat:message\` | servidor | \`{ id, roomId, text, author: { uid, name, avatar }, createdAt }\` | — |
 | \`room:peers\`, \`room:peer-joined\`, \`room:peer-left\` | servidor | \`{ roomId, peers }\`, \`{ roomId, peer }\`, \`{ roomId, peerId }\` | — |
 | \`webrtc:config\` | cliente | \`{ roomId }\` | \`{ iceServers }\`, para miembros de sala |
 | \`webrtc:offer\`, \`webrtc:answer\` | ambos | \`{ roomId, to, description }\` → \`{ roomId, from, description }\` | \`{ delivered: true }\` o error |
@@ -77,6 +82,10 @@ Las señales solo se enrutan entre peers de la misma sala autenticada. Capacidad
 Para TURN se puede usar **ExpressTURN Free** con \`ICE_TURN_USERNAME\` y \`ICE_TURN_PASSWORD\`, o **coturn** con \`ICE_TURN_SECRET\`. En ambos casos se configura \`ICE_TURN_URLS\`. No se mezclan los modos y el formato de \`webrtc:config\` no cambia.
 
 Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
+
+**US-07 / TS-09:** el servidor observa la sala en Firestore mientras tenga conexiones. Si se edita, avisa \`room:updated\` con el nombre nuevo; si se elimina, avisa \`room:deleted\` y saca a todos de la sala. Si falla la base de datos, emite \`room:error\` con \`code: 'DATABASE_ERROR'\`. Al reconectar con \`auth.roomId\`, el socket recibe \`room:deleted\` si la sala ya no existe o \`room:error\` con el código del fallo.
+
+**US-10:** \`chat:send\` exige estar unido a la sala; el texto va de 1 a 1000 caracteres y \`clientMessageId\` (UUID, opcional) evita duplicados al reintentar. El mensaje se guarda en Firestore y luego se difunde a toda la sala, incluido el emisor, como \`chat:message\`, en el orden de llegada. El historial (US-11) se consulta en la API REST.
 
 **US-09:** \`room:participants\`, \`room:user-joined\` y \`room:user-left\` identifican al participante por UID, nombre y avatar. Incluyen \`media: { micEnabled, cameraEnabled, screenEnabled? }\`. El cliente publica su estado mediante \`room:media-state\`; el servidor notifica \`room:peer-media\` (por socket) y \`room:participant-updated\` (por usuario).
 
