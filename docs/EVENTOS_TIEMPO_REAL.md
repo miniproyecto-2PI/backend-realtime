@@ -11,6 +11,7 @@
 | 0.7 | 2026-12-04 | Sprint 5 | Pantalla compartida: `screen:start`, `screen:stop`, `screen:started`, `screen:stopped` y código `SCREEN_BUSY` (US-14) |
 | 0.8 | 2026-12-04 | Sprint 5 | Registro de conexiones entre pares: `webrtc:connection-state` (TS-10) |
 | 0.9 | 2026-12-10 | Sprint 5 | Varios presentadores por sala: `presenters` en `media:states` y en el ack de `screen:start`/`screen:stop`; se retira `SCREEN_BUSY` (US-14) |
+| 1.0 | 2026-12-11 | Sprint 5 | Reconexión sin cortar la llamada: espera de 20 s antes de anunciar la salida por caída de red, `previousPeerId` en `room:join`, `resumedFrom` en `room:peers` y evento `room:peer-replaced` (TS-10) |
 
 ### TS-03 · Señalización WebRTC
 
@@ -20,7 +21,8 @@ La presencia sigue deduplicada por `uid`; para WebRTC, cada pestaña/dispositivo
 |---|---|---|
 | `room:peers` | Servidor → socket que ingresa | `{ roomId, peers: [{ peerId, uid }] }`, incluido el socket propio. |
 | `room:peer-joined` | Servidor → otros sockets | `{ roomId, peer: { peerId, uid } }` por cada conexión nueva. |
-| `room:peer-left` | Servidor → otros sockets | `{ roomId, peerId }` por cambio de sala o desconexión. Cerrar ese RTCPeerConnection. |
+| `room:peer-left` | Servidor → otros sockets | `{ roomId, peerId }` por cambio de sala o desconexión. Cerrar ese RTCPeerConnection. Si la conexión se cayó por la red, llega después de la espera de reconexión (ver TS-10). |
+| `room:peer-replaced` | Servidor → otros sockets | `{ roomId, previousPeerId, peer: { peerId, uid, media } }`. La misma persona volvió tras una caída de red con un socket nuevo. **No cerrar** el RTCPeerConnection: solo cambiar su clave de `previousPeerId` a `peer.peerId`. El audio y el video siguen sin cortes. |
 | `webrtc:config` | Socket unido → servidor | `{ roomId }`; ack con `{ iceServers }`. Si hay TURN devuelve la credencial de conexión que usa el navegador, no el secreto compartido de coturn. |
 | `webrtc:offer`, `webrtc:answer` | Socket unido → servidor → destinatario | Entrada `{ roomId, to, description: { type, sdp } }`; salida `{ roomId, from, description }`. |
 | `webrtc:ice-candidate` | Socket unido → servidor → destinatario | Entrada `{ roomId, to, candidate }`; salida `{ roomId, from, candidate }`. |
@@ -47,7 +49,7 @@ Desde US-09, cada participante de presencia incluye `media: { micEnabled, camera
 
 | Evento | Emisor | Destinatario | Datos y efecto |
 |---|---|---|---|
-| `room:join` (alias `join-room`) | Cliente | Servidor | ID o `{ roomId }`. Confirma el ingreso con ack después de validar la sala. |
+| `room:join` (alias `join-room`) | Cliente | Servidor | ID o `{ roomId, previousPeerId? }`. Confirma el ingreso con ack después de validar la sala. `previousPeerId` es el `socket.id` que tenía el cliente antes de perder la conexión (también se acepta en `auth.previousPeerId` del handshake). |
 | `room:leave` | Cliente | Servidor | `{ roomId }`; ack opcional `{ roomId, left }`. Es idempotente; cancela un ingreso pendiente para ese ID sin desconectar el socket. |
 | `room:participants` | Servidor | Socket que ingresa o vuelve | `{ roomId, participants: [{ uid, name, avatar }] }`. Reemplaza la lista local. |
 | `room:user-joined` | Servidor | Otros sockets de la sala | `{ roomId, participant: { uid, name, avatar } }` al entrar la primera conexión del usuario. |
@@ -76,7 +78,8 @@ socket.connect();
 ```
 
 **Verificación:** abrir dos usuarios en la misma sala, interrumpir el transporte de uno
-y restablecer la red. El otro recibe la salida y el nuevo ingreso. El cliente recuperado
+y restablecer la red antes de 20 s. El otro recibe `room:peer-replaced` (o `room:peer-joined`
+si el cliente no envió `previousPeerId`) y no ve ninguna salida. El cliente recuperado
 recibe el listado actual sin duplicados. Con dos pestañas del mismo usuario se anuncia su
 salida solo al cerrar la última. Si se eliminó la sala mientras estaba desconectado,
 el intento automático recibe `room:deleted`. Las pruebas están en `tests/reconnect.test.ts`
@@ -154,4 +157,13 @@ pc.onconnectionstatechange = () => {
 };
 ```
 
-Recuperación: si una conexión pasa a `failed`, el cliente que inició la oferta crea una nueva con `iceRestart: true` y pide otra vez `webrtc:config` si las credenciales TURN vencieron. Si se cae el socket, Socket.IO reconecta, el cliente vuelve con `room:join`, publica su estado con `media:state-changed` y los demás lo ven de nuevo. Protocolo de prueba de 10 minutos y script `npm run soak`: [PRUEBA_ESTABILIDAD.md](PRUEBA_ESTABILIDAD.md).
+Recuperación: si una conexión pasa a `failed`, el cliente que inició la oferta crea una nueva con `iceRestart: true` y pide otra vez `webrtc:config` si las credenciales TURN vencieron.
+
+**Caída del socket sin cortar la llamada (versión 1.0).** El audio y el video viajan entre navegadores, no por el socket. Por eso una caída del socket no debe cerrar los RTCPeerConnection:
+
+1. Si el socket se cae por la red (`transport close`, `transport error`, `ping timeout`), el servidor **espera 20 s** antes de emitir `room:peer-left`/`room:user-left`. Mientras tanto guarda su estado de medios y su presentación. Salir de la sala (`room:leave`), cerrar la pestaña o desconectar a propósito se anuncia al instante, como antes.
+2. El cliente no cierra sus conexiones entre pares al perder el socket. Al reconectar envía `room:join` con `{ roomId, previousPeerId }` (su `socket.id` anterior).
+3. Si llega a tiempo, el servidor responde `room:peers` con `resumedFrom: previousPeerId`, conserva su estado y su presentación con el peerId nuevo, y avisa a los demás `room:peer-replaced`. Nadie renegocia. Si la conexión anterior seguía medio abierta, el servidor la cierra sin anunciar salida.
+4. Si no llega a tiempo (o llega sin `previousPeerId`), entra como conexión nueva (`room:peer-joined`), y a los 20 s se anuncia la salida de la anterior (`room:peer-left`, `screen:stopped` con `reason: 'left'` y `room:participant-updated` o `room:user-left`). Sin `resumedFrom`, el cliente cierra sus conexiones anteriores y negocia de nuevo.
+
+Solo se acepta `previousPeerId` del mismo usuario y la misma sala. Pruebas: `tests/reconnect.test.ts`. Protocolo de prueba de 10 minutos y script `npm run soak`: [PRUEBA_ESTABILIDAD.md](PRUEBA_ESTABILIDAD.md).

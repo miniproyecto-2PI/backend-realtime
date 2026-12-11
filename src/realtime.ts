@@ -16,6 +16,8 @@ export interface RealtimeDeps {
   watchRoom: WatchRoom;
   lookupEntry: LookupEntry;
   saveMessage: typeof saveMessage;
+  /** TS-10: espera antes de anunciar la salida de quien perdió la red (ms). Las pruebas la acortan. */
+  resumeGraceMs: number;
 }
 
 export interface RealtimeServer {
@@ -53,7 +55,7 @@ export function createRealtimeServer(overrides: Partial<RealtimeDeps> = {}): Rea
 
   // TS-02: toda conexión exige un ID token de Firebase válido en el handshake
   io.use(createSocketAuthMiddleware(tokenVerifier));
-  initSocketHandlers(io, overrides.watchRoom, overrides.lookupEntry, overrides.saveMessage);
+  initSocketHandlers(io, overrides.watchRoom, overrides.lookupEntry, overrides.saveMessage, overrides.resumeGraceMs);
 
   return { app, httpServer, io };
 }
