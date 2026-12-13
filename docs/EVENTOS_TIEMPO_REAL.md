@@ -58,7 +58,7 @@ Desde US-09, cada participante de presencia incluye `media: { micEnabled, camera
 | `room:updated` | Servidor | Sala | `{ roomId, name }`. Actualiza el nombre. |
 | `room:deleted` | Servidor | Sala o socket que intenta volver | `{ roomId }`. Mostrar aviso, descartar la sala activa y volver al dashboard. |
 | `room:error` | Servidor | Sala afectada o socket que intenta volver | `{ roomId, code }`. En caso de error al observar o recuperar la sala, permitir reintentar. |
-| `chat:send` | Cliente unido | Servidor | `{ roomId, text, clientMessageId? }`. Ack con ID persistido o error. |
+| `chat:send` | Cliente unido | Servidor | `{ roomId, text, clientMessageId? }`. Ack con ID persistido o error. El límite es de 10 envíos válidos en una ventana de 10 segundos desde el primer envío, por usuario y compartido entre sus conexiones. El servidor responde `TOO_MANY_REQUESTS` al excederlo, sin guardar ni difundir el mensaje. |
 | `chat:message` | Servidor | Sala, incluido el emisor | `{ id, roomId, text, author, createdAt }`. Autor con UID, nombre y avatar; hora ISO UTC. |
 
 Para que el cliente vuelva automáticamente a la sala, incluir su ID actual junto al token en
