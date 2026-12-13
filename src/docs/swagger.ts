@@ -57,7 +57,7 @@ Toda conexión Socket.IO exige el **ID token de Firebase** del usuario (el mismo
 import { io } from 'socket.io-client';
 const socket = io(VITE_REALTIME_URL, {
   // función: se vuelve a llamar en cada reconexión, así el token siempre está vigente
-  auth: async (cb) => cb({ token: await auth.currentUser.getIdToken() }),
+  auth: async (cb) => cb({ token: await obtenerIdToken() }),
 });
 socket.on('connect_error', (err) => console.log(err.data?.code, err.data?.message));
 \`\`\`
@@ -83,7 +83,7 @@ Las señales solo se enrutan entre peers de la misma sala autenticada. Capacidad
 
 Para TURN se puede usar **ExpressTURN Free** con \`ICE_TURN_USERNAME\` y \`ICE_TURN_PASSWORD\`, o **coturn** con \`ICE_TURN_SECRET\`. En ambos casos se configura \`ICE_TURN_URLS\`. No se mezclan los modos y el formato de \`webrtc:config\` no cambia.
 
-Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
+Consulta el [catálogo completo de eventos](https://github.com/miniproyecto-2PI/backend-realtime/blob/main/docs/EVENTOS_TIEMPO_REAL.md).
 
 **US-07 / TS-09:** el servidor observa la sala en Firestore mientras tenga conexiones. Si se edita, avisa \`room:updated\` con el nombre nuevo; si se elimina, avisa \`room:deleted\` y saca a todos de la sala. Si falla la base de datos, emite \`room:error\` con \`code: 'DATABASE_ERROR'\`. Al reconectar con \`auth.roomId\`, el socket recibe \`room:deleted\` si la sala ya no existe o \`room:error\` con el código del fallo.
 

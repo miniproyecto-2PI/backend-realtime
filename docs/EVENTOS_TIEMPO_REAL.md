@@ -13,6 +13,18 @@
 | 0.9 | 2026-12-10 | Sprint 5 | Varios presentadores por sala: `presenters` en `media:states` y en el ack de `screen:start`/`screen:stop`; se retira `SCREEN_BUSY` (US-14) |
 | 1.0 | 2026-12-11 | Sprint 5 | Reconexión sin cortar la llamada: espera de 20 s antes de anunciar la salida por caída de red, `previousPeerId` en `room:join`, `resumedFrom` en `room:peers` y evento `room:peer-replaced` (TS-10) |
 | 1.0.1 | 2026-12-11 | Sprint 5 | Si la misma persona entra de nuevo sin `previousPeerId` (recarga), la salida de su conexión en espera se anuncia al instante (TS-10) |
+| 1.1 | 2026-12-13 | Sprint 6 | Cuota por usuario en `chat:send` y ack `TOO_MANY_REQUESTS` (TS-11) |
+
+### Conexión y acuses
+
+El cliente envía el ID token de Firebase de su sesión en `auth.token` o mediante `Authorization: Bearer <token>`. El servidor verifica el token en el handshake. Si la sesión falta o es inválida, el cliente recibe `connect_error` con `err.data.code = 'UNAUTHENTICATED'`. Si el proveedor de autenticación está indisponible, recibe `SERVICE_UNAVAILABLE`.
+
+Los eventos con ack devuelven `{ ok: true, data }` o `{ ok: false, error: { code, message, fields } }`.
+
+| Evento | Emisor → destinatario | Datos |
+|---|---|---|
+| `ping` | Cliente → servidor | Sin payload. Ack con `{ serverTime, uid }` en `data`. |
+| `pong` | Servidor → cliente que hizo ping | Se emite cuando `ping` llega sin función de ack. Lleva la misma respuesta que el ack. |
 
 ### TS-03 · Señalización WebRTC
 
