@@ -45,7 +45,7 @@ export const swaggerSpec = {
   openapi: '3.0.3',
   info: {
     title: 'Salón de Estudio Colaborativo - Backend Realtime',
-    version: '1.5.0',
+    version: '1.5.1',
     description: `
 Servidor de **tiempo real** del MiniProyecto 2 (Node.js + TypeScript + Socket.IO): chat, presencia de sala y señalización WebRTC.
 
@@ -94,7 +94,7 @@ Catálogo completo: **docs/EVENTOS_TIEMPO_REAL.md** en el repositorio.
 
 **US-14:** \`screen:start\` y \`screen:stop\` reciben \`{ roomId }\`. Varias personas pueden presentar a la vez (una presentación por conexión). El servidor avisa a todos con \`screen:started\` \`{ roomId, presenter: { peerId, uid, name, startedAt } }\` y \`screen:stopped\` \`{ roomId, presenter, reason: 'stopped' | 'left' }\`; al detener o salir solo se quita ese \`peerId\`. Quien llega tarde recibe \`presenters\` (lista, vacía si nadie presenta) y \`presenter\` (el primero, por compatibilidad) en \`media:states\`.
 
-**TS-10:** \`webrtc:connection-state\` \`{ roomId, peerId, state, candidateType?, restarts? }\` deja en los logs cada conexión entre pares fallida, interrumpida o establecida (máximo 30 reportes por minuto por socket). \`/health\` informa salas activas y presentaciones en curso. Si un socket se cae por la red, el servidor espera **20 s** antes de anunciar su salida; si vuelve con \`previousPeerId\` en \`room:join\`, recibe \`room:peers\` con \`resumedFrom\` y los demás \`room:peer-replaced\`, así la llamada no se corta.
+**TS-10:** \`webrtc:connection-state\` \`{ roomId, peerId, state, candidateType?, restarts? }\` deja en los logs cada conexión entre pares fallida, interrumpida o establecida (máximo 30 reportes por minuto por socket). \`/health\` informa salas activas y presentaciones en curso. Si un socket se cae por la red, el servidor espera **20 s** antes de anunciar su salida; si vuelve con \`previousPeerId\` en \`room:join\`, recibe \`room:peers\` con \`resumedFrom\` y los demás \`room:peer-replaced\`, así la llamada no se corta. Si entra de nuevo sin \`previousPeerId\` (recargó la página), la salida de la conexión anterior se anuncia al instante.
 
 **US-12:** \`room:leave\` recibe \`{ roomId }\` y confirma \`{ roomId, left }\`. Al salir o cerrar la conexión se emite \`room:peer-left\`; si no quedan pestañas del usuario, también \`room:user-left\` con su nombre.
 

@@ -64,7 +64,7 @@ it('TS-10: si alguien pierde la red y vuelve con previousPeerId, los demás solo
   }
 });
 
-it('TS-10: quien vuelve sin previousPeerId entra como conexión nueva y la anterior sale al vencer la espera', async () => {
+it('TS-10: quien vuelve sin previousPeerId (recarga) entra como conexión nueva y la anterior sale sin esperar', async () => {
   const { ana, luis, drop, close } = await room();
   try {
     const before = luis.id;
@@ -73,9 +73,12 @@ it('TS-10: quien vuelve sin previousPeerId entra como conexión nueva y la anter
     const joined = next(ana, 'room:peer-joined');
     const left = next(ana, 'room:peer-left');
     const updated = next(ana, 'room:participant-updated');
+    const t0 = Date.now();
     drop(luis);
     expect(await joined).toMatchObject({ roomId, peer: { uid: 'Luis' } });
     expect(await left).toEqual({ roomId, peerId: before });
+    // Los demás no deben seguir reproduciendo la conexión muerta durante la espera.
+    expect(Date.now() - t0).toBeLessThan(GRACE);
     expect(await updated).toMatchObject({ roomId, participant: { uid: 'Luis' } });
     expect(await noUserLeft).toBe(true);
     expect(await noUserJoined).toBe(true);
