@@ -1,6 +1,6 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { AppError, ErrorPayload } from '../types/errors.types';
-import { parseChatInput, saveMessage } from '../services/chat.service';
+import { createChatRateLimit, parseChatInput, saveMessage } from '../services/chat.service';
 import { SocketData } from '../types/auth.types';
 import { WatchRoom, watchRoom } from '../services/room.watch';
 import { LookupEntry, lookupEntry, Participant } from '../services/room.entry';
@@ -54,6 +54,7 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
   // Un observador por canal ocupado. Socket.IO elimina el canal al salir el último socket.
   const observers = new Map<string, () => void>();
   const pendingChat = new Map<string, Promise<void>>();
+  const allowChatSend = createChatRateLimit();
   type PresentParticipant = Participant & { media: MediaState };
   function peerMedia(peer: Socket): MediaState {
     return (peer.data.media as MediaState | undefined) ?? MEDIA_OFF;
@@ -419,6 +420,10 @@ export function initSocketHandlers(io: SocketIOServer, observe: WatchRoom = watc
         const author: Participant | undefined = socket.data.participant;
         if (!author || author.uid !== uid || !socket.rooms.has(channel)) {
           reply?.(createSocketError('FORBIDDEN', 'Únete a la sala antes de enviar mensajes.'));
+          return;
+        }
+        if (!allowChatSend(uid)) {
+          reply?.(createSocketError('TOO_MANY_REQUESTS', 'Enviaste demasiados mensajes seguidos. Espera unos segundos y vuelve a intentarlo.'));
           return;
         }
         // Cada sala conserva el orden de recepción aunque Firestore tarde en confirmar.

@@ -4,6 +4,23 @@ import { getFirebaseAuth } from '../config/firebase';
 import { RoomNotFoundError, ValidationError } from '../types/errors.types';
 import { Participant } from './room.entry';
 
+const CHAT_SEND_LIMIT = 10;
+const CHAT_WINDOW_MS = 10_000;
+
+/** Comparte la cuota del usuario entre salas, pestañas y reconexiones. */
+export function createChatRateLimit() {
+  const counts = new Map<string, number>();
+  return (uid: string): boolean => {
+    const count = counts.get(uid) ?? 0;
+    if (count >= CHAT_SEND_LIMIT) return false;
+    if (count === 0) {
+      setTimeout(() => counts.delete(uid), CHAT_WINDOW_MS).unref();
+    }
+    counts.set(uid, count + 1);
+    return true;
+  };
+}
+
 export interface ChatInput {
   roomId: string;
   text: string;

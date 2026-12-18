@@ -15,6 +15,7 @@ const ERROR_CODES = [
   'ROOM_FULL',
   'JOIN_CANCELLED',
   'DATABASE_ERROR',
+  'TOO_MANY_REQUESTS',
   'SERVICE_UNAVAILABLE',
   'INTERNAL',
 ];
@@ -70,7 +71,7 @@ Sin token, o con un token inválido o vencido, la conexión se rechaza y el clie
 | \`ping\` | cliente | — | \`{ ok: true, data: { serverTime, uid } }\`; sin ack, el servidor responde el mismo cuerpo con el evento \`pong\` |
 | \`room:join\` (alias \`join-room\`) | cliente | \`roomId: string\` o \`{ roomId, previousPeerId? }\` | \`{ ok: true, data: { roomId, joined } }\` o \`VALIDATION_ERROR\`, \`ROOM_NOT_FOUND\`, \`ROOM_FULL\`, \`DATABASE_ERROR\` o \`JOIN_CANCELLED\` (otro ingreso reemplazó a este) |
 | \`room:updated\`, \`room:deleted\`, \`room:error\` | servidor | \`{ roomId, name }\`, \`{ roomId }\`, \`{ roomId, code }\` | — |
-| \`chat:send\` | cliente unido | \`{ roomId, text, clientMessageId? }\` | \`{ ok: true, data: { id } }\`, \`VALIDATION_ERROR\`, \`FORBIDDEN\` o \`DATABASE_ERROR\` |
+| \`chat:send\` | cliente unido | \`{ roomId, text, clientMessageId? }\` | \`{ ok: true, data: { id } }\`, \`VALIDATION_ERROR\`, \`FORBIDDEN\`, \`DATABASE_ERROR\` o \`TOO_MANY_REQUESTS\` al exceder 10 envíos en 10 segundos por usuario |
 | \`chat:message\` | servidor | \`{ id, roomId, text, author: { uid, name, avatar }, createdAt }\` | — |
 | \`room:peers\`, \`room:peer-joined\`, \`room:peer-left\` | servidor | \`{ roomId, peers }\`, \`{ roomId, peer }\`, \`{ roomId, peerId }\` | — |
 | \`room:peer-replaced\` | servidor | \`{ roomId, previousPeerId, peer: { peerId, uid, media } }\`: la misma persona volvió tras una caída de red; conservar su RTCPeerConnection y cambiar solo el peerId | — |
