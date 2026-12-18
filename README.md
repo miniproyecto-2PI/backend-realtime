@@ -9,6 +9,7 @@ Forma parte de una arquitectura de 3 proyectos independientes: `FrontEnd` (Verce
 | 0 | Servidor Socket.IO base, health check, contrato de errores (TS-05) |
 | 1 | **Handshake autenticado** con Firebase, CORS restringido, catálogo de eventos v0.1, pruebas y CI |
 | 2 → 5 | Salas y chat (TS-02), presencia y reconexión (TS-09), señalización WebRTC (TS-03), estados de media |
+| 6 | Límite de chat por usuario (TS-11) y [cierre técnico y despliegue](https://github.com/miniproyecto-2PI/BackEnd/blob/main/docs/sprint-6-cierre-tecnico.md) (TS-12) |
 
 ---
 
@@ -30,16 +31,16 @@ Forma parte de una arquitectura de 3 proyectos independientes: `FrontEnd` (Verce
 
 ## 📚 Catálogo de eventos
 
-Los nombres, emisores, datos y acks de **todos** los eventos están en **[docs/EVENTOS_TIEMPO_REAL.md](docs/EVENTOS_TIEMPO_REAL.md)** (documento versionado, TS-09). Cualquier evento nuevo se agrega ahí antes de programarlo.
+El [catálogo de eventos](docs/EVENTOS_TIEMPO_REAL.md) reúne los contratos de chat, presencia, reconexión, WebRTC y estados de medios.
 
-Conexión desde el frontend:
+El frontend presenta el ID token de Firebase de su sesión en el handshake. El siguiente ejemplo usa `obtenerIdToken()` como la función del cliente que devuelve el token vigente.
 
 ```ts
 import { io } from 'socket.io-client';
 
 const socket = io(import.meta.env.VITE_REALTIME_URL, {
   // función: se vuelve a llamar en cada reconexión, así el token siempre está vigente
-  auth: async (cb) => cb({ token: await auth.currentUser!.getIdToken() }),
+  auth: async (cb) => cb({ token: await obtenerIdToken() }),
 });
 socket.on('connect_error', (err) => console.log(err.data?.code, err.data?.message));
 ```
@@ -94,7 +95,11 @@ cp .env.example .env
 | `FIREBASE_PROJECT_ID` + `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | Una de las opciones | Credenciales por separado |
 | `FIREBASE_SERVICE_ACCOUNT_PATH` | Una de las opciones | Ruta a un JSON local (ignorado por git) |
 | `FIREBASE_AUTH_EMULATOR_HOST` | No | Emulador local de Firebase Auth |
-| `STUN_SERVER_URL` | No (Sprint 4) | Servidor STUN/TURN para WebRTC |
+| `FIRESTORE_EMULATOR_HOST` | Para pruebas con emulador | Dirección del emulador de Firestore si se ejecuta el flujo de salas y chat con datos de prueba |
+| `ICE_STUN_URLS` | Según la red | URLs STUN separadas por coma |
+| `ICE_TURN_URLS` | Para retransmisión entre redes restrictivas | URLs TURN separadas por coma |
+| `ICE_TURN_SECRET` | Para coturn con credenciales temporales | Secreto compartido del relay. Usa este modo o el par de credenciales fijas |
+| `ICE_TURN_USERNAME` + `ICE_TURN_PASSWORD` | Para TURN con credenciales fijas | Usuario y contraseña del relay, por ejemplo con ExpressTURN |
 
 Sin credenciales el servidor arranca y `/health` responde, pero **todas** las conexiones Socket.IO se rechazan con `SERVICE_UNAVAILABLE`.
 
@@ -113,10 +118,14 @@ curl http://localhost:4000/health
 
 ## 🐳 Docker
 
+Para levantar los tres servicios, usa el Compose de BackEnd siguiendo la [guía de cierre técnico](https://github.com/miniproyecto-2PI/BackEnd/blob/main/docs/sprint-6-cierre-tecnico.md). Para ejecutar solo Realtime, desde este repositorio:
+
 ```bash
 docker build -t backend-realtime .
 docker run -p 4000:4000 --env-file .env backend-realtime
 ```
+
+Con este comando usa las credenciales de Firebase como variables de entorno. Si eliges `FIREBASE_SERVICE_ACCOUNT_PATH`, monta el JSON como archivo de solo lectura y usa su ruta dentro del contenedor, como hace el Compose.
 
 ---
 
@@ -135,6 +144,7 @@ Las pruebas no usan Firebase: inyectan un verificador de tokens en memoria ([tes
 |---|---|
 | `tests/handshake.test.ts` | Sin token, token alterado o vencido → `UNAUTHENTICATED`; token por `auth.token`, `auth()` o `Authorization: Bearer`; `socket.data.user`; `SERVICE_UNAVAILABLE` |
 | `tests/events.test.ts` | `ping` (ack y `pong`), `join-room` válido e inválido con el formato de ack TS-05 |
+| `tests/chat.test.ts` | Validación del mensaje, envío en la sala y límite compartido entre las conexiones de un usuario |
 | `tests/http.test.ts` | Health, 404 TS-05, CORS de HTTP y del transporte de Socket.IO, Swagger |
 
 **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) corre `npm ci`, lint, typecheck, build, pruebas y `docker build` en cada pull request y push a `main`/`develop`.
@@ -149,6 +159,7 @@ Las pruebas no usan Firebase: inyectan un verificador de tokens en memoria ([tes
    - `NODE_ENV=production`, `HOST=0.0.0.0` (Render asigna `PORT`)
    - `CORS_ORIGIN` = URL del frontend en Vercel
    - `FIREBASE_SERVICE_ACCOUNT_KEY` = JSON de la cuenta de servicio (**mismo proyecto que el Backend API**)
+   - `ICE_STUN_URLS` y configuración de TURN según la tabla de variables. Valida la llamada entre dos redes durante el cierre.
 
 ---
 
